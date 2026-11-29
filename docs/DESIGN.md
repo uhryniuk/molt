@@ -410,12 +410,18 @@ api = m.host("docker://api")                 # docker/podman/kubectl exec too
 | Groups | `m.hosts(...)` returns a `Group`; calling a command on it runs every host concurrently (`jobs`) and returns a `GroupResult` (host to Result; `.ok`, `.failed`, prefixed `str()`). A group never stops halfway, since interrupting a fleet mid-change is worse; `_check` raises `GroupError` listing every failed host afterwards (as Fabric does). |
 | Files | `host.put(local, remote, mode=)` / `host.get(remote, local, recursive=)`, plus group versions (`get` defaults to `"{host}/"`). Built from molt commands (`cat > path`, `tar` piped over the transport), so they work for every transport, are byte-exact, and show up in fakes, dry run and trace. `put` and `get` are the only non-command attributes on a Host. |
 | sudo | `_sudo=True` / `_sudo="user"` / `options(sudo=...)` gives `sudo -n [-u user] -- [env K=V] cmd`. `_env` goes *inside* sudo because sudo resets the environment; `-n` never prompts unless `_tty`. It composes with remote (`cd X && sudo ...` on the target) and pipelines (each stage). |
+| Whole scripts | `MOLT_HOST=target` is the lowest option layer (like `MOLT_DRY_RUN`): an unmodified script's commands run on the target while its Python runs here; `_local=True` keeps a call local. Several hosts can't mean "fan out every call" (a script expects one Result), so `MOLT_HOST=a,b` raises and points to `python -m molt.fleet a,b script.py`, which runs the script once per host in parallel with prefixed output. |
 | Known limits | Killing a local ssh doesn't always stop the remote process without a pty (`_tty`); the ssh command line (and so any secret in it) is visible in local `ps`. |
 
 ## 10. Decision log
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-29: `MOLT_HOST` and `molt.fleet` (T042).** One host means an env
+  option layer; many hosts means running the script per host, which keeps a
+  single Result per call. The fleet runner is written with molt itself. Also
+  fixed: `_sudo` was missing from `OPTION_NAMES` (so `bake(_sudo=...)` failed);
+  a drift test now ties call parameters, `options()` and `OPTION_NAMES` together.
 - **2026-11-29: sudo as an option (T041).** No `sudo sh -c "..."` string building:
   the argv is prefixed, so I2 holds. The locally resolved path is kept
   (explicit, independent of root's PATH). Fixed alongside: names that aren't

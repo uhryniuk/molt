@@ -187,6 +187,10 @@ def _environment(overrides: Mapping[str, str | None]) -> dict[str, str]:
     return env
 
 
+def _is_remote(o: Mapping[str, object]) -> bool:
+    return o.get("_remote") is not None and not o.get("_local")
+
+
 def _sudo_words(sudo: object, *, tty: bool) -> list[str]:
     """``sudo -n [-u user] --``; ``-n`` (never prompt) unless the terminal is attached."""
     words = ["sudo"] if tty else ["sudo", "-n"]
@@ -207,7 +211,7 @@ def _stage(argv: list[str], o: Mapping[str, object]) -> _Stage:
         overrides = ()
     else:
         view = None
-    if (target := o.get("_remote")) is not None:
+    if (target := o.get("_remote")) is not None and not o.get("_local"):
         from molt.remote import transport
 
         remote = transport(target)
@@ -663,6 +667,7 @@ class Command:
         _retry: int | Retry | None = None,
         _remote: object = None,
         _sudo: bool | str | None = None,
+        _local: bool | None = None,
         **flags: object,
     ) -> Result:
         """Run the command to completion.
@@ -701,6 +706,8 @@ class Command:
                 ``"kubectl://pod?namespace=x"``) or a transport. See ``molt.remote``.
             _sudo: Run as root (``True``) or as a user (``"deploy"``) via ``sudo -n``;
                 with ``_tty`` sudo may prompt for a password. Works remotely too.
+            _local: Run on this machine even inside a remote scope or under
+                ``MOLT_HOST``, e.g. to read a local file the remote steps need.
             **flags: Keyword flags. Names starting with ``_`` are reserved for molt.
 
         Returns:
@@ -729,6 +736,7 @@ class Command:
             "_retry": _retry,
             "_remote": _remote,
             "_sudo": _sudo,
+            "_local": _local,
         }
         return self._run(args, flags, {k: v for k, v in given.items() if v is not None})
 
@@ -753,7 +761,7 @@ class Command:
         on_start: OnStart | None = None,
     ) -> Result:
         o = merge(current(), dict(self._opts), given)
-        return _execute([_stage(self._argv(args, flags, remote=o.get("_remote") is not None), o)], o, on_start)
+        return _execute([_stage(self._argv(args, flags, remote=_is_remote(o)), o)], o, on_start)
 
     # Operators (DESIGN.md §2): every operator except [], .attr and @ runs the command.
 
@@ -837,6 +845,7 @@ class Pipeline:
         _retry: int | Retry | None = None,
         _remote: object = None,
         _sudo: bool | str | None = None,
+        _local: bool | None = None,
     ) -> Result:
         """Run every stage to completion.
 
@@ -858,6 +867,7 @@ class Pipeline:
             "_retry": _retry,
             "_remote": _remote,
             "_sudo": _sudo,
+            "_local": _local,
         }
         return self._run((), {}, {k: v for k, v in given.items() if v is not None})
 
@@ -871,8 +881,7 @@ class Pipeline:
         del args, flags  # pipelines take no arguments; bind them on the stages
         scope = current()
         stages = [
-            _stage(c._argv(remote=(so := merge(scope, dict(c._opts), given)).get("_remote") is not None), so)
-            for c in self._stages
+            _stage(c._argv(remote=_is_remote(so := merge(scope, dict(c._opts), given))), so) for c in self._stages
         ]
         return _execute(stages, merge(scope, given), on_start)
 

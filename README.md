@@ -121,6 +121,14 @@ print(fleet.uptime())                        # web1 | 10:02 up 3 days ...
 
 Trace, dry run and test fakes all show the remote command with `[web1]`.
 
+Or point a whole, unmodified script at a host; its logic runs here, its
+commands run there (`_local=True` keeps a command on this machine):
+
+```sh
+MOLT_HOST=deploy@web1 python deploy.py
+python -m molt.fleet web1,web2,web3 deploy.py    # once per host; output prefixed by host
+```
+
 ## Testing your scripts
 
 Fake the commands, run your code, check the result. Nothing real runs, and the
