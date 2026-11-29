@@ -1,4 +1,4 @@
-.PHONY: check fmt fmt-check lint types test sync
+.PHONY: check fmt fmt-check lint types test sync examples
 
 ## Everything CI runs. The single gate before every PR.
 check: fmt-check lint types test
@@ -23,3 +23,7 @@ types:
 test:
 	uv run coverage run -m pytest
 	uv run coverage report
+
+## Regenerate the examples index (molt/examples/README.md) and llms.txt.
+examples:
+	uv run python -m molt.examples._index

@@ -53,12 +53,18 @@ Token = str | _Any
 
 
 class UnexpectedCommandError(AssertionError):
-    """A command ran inside ``fake()`` that no rule matches (nothing real was run)."""
+    """A command ran inside ``fake()`` that no rule matches (nothing real was run).
+
+    See: python -m molt.examples strictness
+    """
 
 
 @dataclass(frozen=True, slots=True)
 class Call:
-    """One recorded invocation, as the process would have seen it."""
+    """One recorded invocation, as the process would have seen it.
+
+    See: python -m molt.examples fake
+    """
 
     argv: tuple[str, ...]
     stdin_bytes: bytes = b""
@@ -98,7 +104,10 @@ class Call:
 
 @dataclass(frozen=True, slots=True)
 class Reply:
-    """What a faked process outputs and how it exits."""
+    """What a faked process outputs and how it exits.
+
+    See: python -m molt.examples replies
+    """
 
     stdout: str | bytes = ""
     stderr: str | bytes = ""
@@ -113,7 +122,10 @@ Responder = Callable[[Call], "str | bytes | Reply | None"]
 
 
 class Rule:
-    """A registered fake. Build replies by chaining; a sequence repeats its last step."""
+    """A registered fake. Build replies by chaining; a sequence repeats its last step.
+
+    See: python -m molt.examples fake
+    """
 
     def __init__(
         self,
@@ -227,7 +239,10 @@ def _pattern(
 
 
 class Fake(_Backend):
-    """The active fake. Use ``fake()`` (or the ``molt_fake`` pytest fixture) to get one."""
+    """The active fake. Use ``fake()`` (or the ``molt_fake`` pytest fixture) to get one.
+
+    See: python -m molt.examples fake
+    """
 
     def __init__(self, *, assert_all_called: bool = True, record: str | os.PathLike[str] | None = None) -> None:
         """Use ``fake()``."""
@@ -403,5 +418,7 @@ def fake(*, assert_all_called: bool = True, record: str | os.PathLike[str] | Non
             commands without a rule run for real and are recorded, and the file is
             written when the block succeeds. If it exists, its calls replay as exact
             rules (argv and stdin) and anything new fails. Delete it to re-record.
+
+    See: python -m molt.examples fake
     """
     return Fake(assert_all_called=assert_all_called, record=record)

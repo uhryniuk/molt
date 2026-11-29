@@ -1,0 +1,69 @@
+# molt
+
+> Every executable on $PATH as a Python object, composed with operators: `import molt as m; m.git.status(short=True)`. No shell is involved, failures raise `m.CommandError` unless `_check=False`, and everything works under dry run, trace and test fakes. Python 3.14+, zero dependencies.
+
+Before guessing at the API, run `python -m molt.examples` (installed with molt) to list runnable examples, `python -m molt.examples NAME` to read one, and `python -m molt.examples --covers FEATURE` to find the example for an option such as `_retry`.
+
+## Docs
+
+- [README](https://github.com/uhryniuk/molt/blob/main/README.md): install, quickstart, cheat sheet, options, remote, testing
+- [Design](https://github.com/uhryniuk/molt/blob/main/docs/DESIGN.md): the operators, invariants and decision log
+- [Examples index](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/README.md): every example, and which one shows each feature
+
+## Examples: basics
+
+- [run](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/basics/run.py): Run a program: every executable on $PATH is an attribute of molt.
+- [flags](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/basics/flags.py): Flags from keyword arguments: n=5 is -n 5, color="never" is --color=never.
+- [subcommands](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/basics/subcommands.py): Subcommands, bound arguments and working directories: building commands without running them.
+- [results](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/basics/results.py): What a Result gives you: lines, JSON, bytes, iteration, membership and saving.
+- [failures](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/basics/failures.py): When a command fails: it raises, unless you choose to warn or get the Result.
+- [piping](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/basics/piping.py): Pipes: | connects commands, feeds data in, and `and`/`or` work like && and ||.
+- [redirects](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/basics/redirects.py): Redirects: > and >> write stdout to a file, < reads stdin from one, and _out/_err for more.
+- [streaming](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/basics/streaming.py): Streaming: iterate a command's lines while it runs, and stop early by breaking.
+
+## Examples: options
+
+- [cwd_env](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/options/cwd_env.py): Working directory and environment for one command: _cwd and _env.
+- [timeout](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/options/timeout.py): Timeouts: kill a command that runs too long, with _timeout (seconds).
+- [retry](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/options/retry.py): Retries for flaky commands: _retry=3, or m.Retry(...) for delay, backoff and which exit codes.
+- [dry_run](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/options/dry_run.py): Dry run: print what would run instead of running it.
+- [tracing](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/options/tracing.py): Trace: print each command after it runs, with its time and exit status, like `set -x`.
+- [sudo](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/options/sudo.py): sudo: run a command as root (_sudo=True) or as another user (_sudo="deploy").
+- [terminal](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/options/terminal.py): Interactive programs: _tty=True hands them your terminal.
+- [scopes](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/options/scopes.py): Defaults for many commands: m.options() for a block, m.bake() to bind them to a command.
+- [cd_export](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/options/cd_export.py): m.cd and m.export: change the directory and environment of your whole script.
+
+## Examples: toolkit
+
+- [require](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/toolkit/require.py): Check the tools a script needs before it starts: m.require("docker", "kubectl>=1.28").
+- [globbing](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/toolkit/globbing.py): Globs: molt never runs a shell, so `*` is just a character. Expand patterns with m.glob().
+- [secret](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/toolkit/secret.py): Secrets: m.secret(value) passes the real value to commands but shows *** everywhere molt prints it.
+- [spawn](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/toolkit/spawn.py): Background jobs: m.spawn() starts a command and returns a Job right away.
+- [parallel](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/toolkit/parallel.py): Run many commands at once: m.parallel(commands, jobs=N), like xargs -P.
+- [table](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/toolkit/table.py): Column output as rows: result.table() turns ps, df, docker ps, kubectl get, ... into dicts.
+
+## Examples: remote
+
+- [remote](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/remote/remote.py): Run commands on another machine: `with m.remote("deploy@web1"):` sends every command there.
+- [host](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/remote/host.py): A handle on one machine: web = m.host("web1"), then web.df("-h") runs there.
+- [targets](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/remote/targets.py): Remote targets: ssh hosts, containers, pods, or any command that runs argv.
+- [groups](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/remote/groups.py): Many machines at once: fleet = m.hosts("web1", "web2", "web3"), then fleet.uptime().
+- [put_get](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/remote/put_get.py): Copy files to and from a target: web.put(local, remote) and web.get(remote, local).
+- [fleet](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/remote/fleet.py): Point a whole, unmodified script at a host: MOLT_HOST=web1 python deploy.py.
+
+## Examples: testing
+
+- [fake](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/testing/fake.py): Test a script without running anything: fake the commands, call your code, check what it did.
+- [replies](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/testing/replies.py): What a faked command replies: output, failures, computed answers, exceptions and sequences.
+- [strictness](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/testing/strictness.py): Fakes are strict both ways: an unexpected command fails, and so does a rule never used.
+- [cassettes](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/testing/cassettes.py): Record real tools once, then replay them: fake(record="tests/cassettes/name.json").
+- [test_fixture](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/testing/test_fixture.py): With pytest, use the molt_fake fixture: installed with molt, no conftest needed.
+
+## Examples: recipes
+
+- [backup](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/recipes/backup/__main__.py): Archive a directory into a timestamped tarball, strictly.
+- [count_py](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/recipes/count_py/__main__.py): Count the Python files under a directory, and their lines.
+- [docker_smoke](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/recipes/docker_smoke/__main__.py): Build, run and clean up a throwaway Docker image.
+- [git_summary](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/recipes/git_summary/__main__.py): Summarize a git repository.
+- [grep_logs](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/recipes/grep_logs/__main__.py): Count log levels and save the errors to a report.
+- [k8s_health](https://github.com/uhryniuk/molt/blob/main/src/molt/examples/recipes/k8s_health/__main__.py): Report on a Kubernetes cluster's health; exits non-zero if anything is wrong.

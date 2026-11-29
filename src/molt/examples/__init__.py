@@ -1,6 +1,7 @@
 """Runnable examples of every molt feature, shipped with the package.
 
     python -m molt.examples                 # list them
+    python -m molt.examples testing         # list one category
     python -m molt.examples failures        # print one
     python -m molt.examples failures --run  # run it in a scratch directory
 

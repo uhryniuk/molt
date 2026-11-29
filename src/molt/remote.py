@@ -159,6 +159,8 @@ def remote(target: object, *, port: int | None = None, identity: str | None = No
 
     Like any ``molt.options`` scope it applies immediately and ``with`` undoes it;
     it's context-local (I12). Per call, ``_remote=...`` overrides it.
+
+    See: python -m molt.examples remote
     """
     return options(remote=transport(target, port=port, identity=identity))
 
@@ -208,6 +210,8 @@ class Host:
 
     Attributes are commands on the target (no local lookup); ``web["name"]`` for
     names that aren't identifiers. ``with web:`` makes it the scope's remote.
+
+    See: python -m molt.examples host
     """
 
     _transport: Transport
@@ -253,7 +257,10 @@ class Host:
 
 
 def host(target: object, *, port: int | None = None, identity: str | None = None) -> Host:
-    """A handle for running commands on one target (see ``transport`` for targets)."""
+    """A handle for running commands on one target (see ``transport`` for targets).
+
+    See: python -m molt.examples host
+    """
     return Host(transport(target, port=port, identity=identity))
 
 
@@ -261,7 +268,10 @@ def host(target: object, *, port: int | None = None, identity: str | None = None
 
 
 class GroupResult(Mapping[str, Result]):
-    """Each host's Result, in the order the hosts were given."""
+    """Each host's Result, in the order the hosts were given.
+
+    See: python -m molt.examples groups
+    """
 
     def __init__(self, results: Mapping[str, Result]) -> None:
         """Built by a group call."""
@@ -305,7 +315,10 @@ class GroupResult(Mapping[str, Result]):
 
 
 class GroupError(Exception):
-    """A group call failed on some hosts; ``.results`` has them all."""
+    """A group call failed on some hosts; ``.results`` has them all.
+
+    See: python -m molt.examples groups
+    """
 
     def __init__(self, results: GroupResult) -> None:
         """Lists every failed host with its exit status and last stderr line."""
@@ -360,6 +373,8 @@ class Group:
     Every host runs (``jobs`` at a time) and you get a ``GroupResult``. A group
     never stops halfway: interrupting a fleet mid-change is worse than finishing,
     so a failure raises ``GroupError`` afterwards, listing every failed host.
+
+    See: python -m molt.examples groups
     """
 
     _hosts: tuple[Transport, ...]
@@ -416,6 +431,8 @@ def hosts(*targets: object, jobs: int = 10) -> Group:
 
     Raises:
         ValueError: Two targets share a label (the GroupResult key).
+
+    See: python -m molt.examples groups
     """
     transports = tuple(t._transport if isinstance(t, Host) else transport(t) for t in targets)
     labels = [t.label for t in transports]

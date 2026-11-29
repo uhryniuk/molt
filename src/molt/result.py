@@ -37,6 +37,8 @@ class Result:
 
     Failed commands raise by default (I4); with ``_check=False`` the failure comes
     back as a Result: check ``ok`` or ``bool(result)``.
+
+    See: python -m molt.examples run
     """
 
     args: tuple[str, ...]
