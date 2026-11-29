@@ -11,7 +11,7 @@ import subprocess
 from dataclasses import dataclass
 from typing import cast
 
-from molt.result import Result
+from molt.result import Result, decode, encode
 
 Stdin = str | bytes | Result | None
 
@@ -31,6 +31,15 @@ def _flag(key: str, value: object) -> list[str]:
         return [f"-{key}"] if value is True else [f"-{key}", str(value)]
     opt = f"--{key.replace('_', '-')}"
     return [opt] if value is True else [f"{opt}={value}"]
+
+
+def _stdin_bytes(data: Stdin) -> bytes | None:
+    """Normalize ``_in`` to bytes; text is encoded losslessly (I5)."""
+    if isinstance(data, Result):
+        return data.stdout_bytes
+    if isinstance(data, str):
+        return encode(data)
+    return data
 
 
 def _arg(a: object) -> str:
@@ -72,7 +81,7 @@ class Command:
 
         Args:
             *args: Positional arguments, converted with ``str``/``os.fspath``.
-            _in: Data for stdin. Defaults to /dev/null.
+            _in: Data for stdin (str, bytes or a Result). Defaults to /dev/null.
             _tty: Inherit stdin/stdout/stderr and capture nothing, for
                 interactive programs like vim, top or less.
             _check: Raise ``CalledProcessError`` on a non-zero exit.
@@ -93,26 +102,21 @@ class Command:
             argv += _flag(key, value)
         argv += [_arg(a) for a in args]
 
-        if isinstance(_in, Result):
-            _in = _in.stdout
-        if isinstance(_in, bytes):
-            _in = _in.decode()
-
         if _tty:
             if _in is not None:
                 raise ValueError("_in and _tty are mutually exclusive")
             returncode = subprocess.run(argv, check=False).returncode
             result = Result(tuple(argv), returncode, "", "")
         else:
+            data = _stdin_bytes(_in)
             proc = subprocess.run(
                 argv,
-                input=_in,
-                stdin=subprocess.DEVNULL if _in is None else None,
+                input=data,
+                stdin=subprocess.DEVNULL if data is None else None,
                 capture_output=True,
-                text=True,
                 check=False,
             )
-            result = Result(tuple(argv), proc.returncode, proc.stdout, proc.stderr)
+            result = Result(tuple(argv), proc.returncode, decode(proc.stdout), decode(proc.stderr))
         if _check and not result.ok:
             raise subprocess.CalledProcessError(result.returncode, argv, result.stdout, result.stderr)
         return result

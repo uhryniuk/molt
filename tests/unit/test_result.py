@@ -64,3 +64,12 @@ def test_parse_without_jc_explains(monkeypatch):
 
 def test_result_is_exported():
     assert molt.Result is type(make_result())
+
+
+@inv("I5")
+def test_decode_encode_round_trip():
+    from molt.result import decode, encode
+
+    raw = bytes(range(256))
+    assert encode(decode(raw)) == raw
+    assert make_result(decode(raw)).stdout_bytes == raw

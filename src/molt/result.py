@@ -11,6 +11,22 @@ if TYPE_CHECKING:
     from molt.command import Command
 
 
+# Output is decoded as UTF-8 with surrogateescape: never raises, and invalid
+# bytes survive a round trip through ``encode`` (I5).
+ENCODING = "utf-8"
+ERRORS = "surrogateescape"
+
+
+def decode(data: bytes) -> str:
+    """Decode process output losslessly."""
+    return data.decode(ENCODING, ERRORS)
+
+
+def encode(text: str) -> bytes:
+    """Inverse of ``decode``: recovers the original bytes exactly."""
+    return text.encode(ENCODING, ERRORS)
+
+
 @dataclass(frozen=True, slots=True)
 class Result:
     """Outcome of running an external command.
@@ -32,6 +48,11 @@ class Result:
     def command(self) -> str:
         """Basename of the program that ran, e.g. ``"ls"``."""
         return Path(self.args[0]).name
+
+    @property
+    def stdout_bytes(self) -> bytes:
+        """The exact bytes the process wrote to stdout, even if they weren't UTF-8."""
+        return encode(self.stdout)
 
     def lines(self) -> list[str]:
         """Stdout split into lines, without line endings."""

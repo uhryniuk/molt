@@ -120,7 +120,8 @@ A non-zero exit does not raise by default; check `.ok` / `.returncode` /
 
 ### I5 I/O defaults
 stdin is `/dev/null` unless `_in=` (str | bytes | Result) is given. stdout and
-stderr are captured as text. `_tty=True` instead inherits all three streams and
+stderr are captured and decoded as UTF-8 with `surrogateescape`: decoding never
+fails, and `Result.stdout_bytes` (and piping) gives back the exact bytes. `_tty=True` instead inherits all three streams and
 captures nothing (stdout/stderr are `""`). `_in` and `_tty` are mutually
 exclusive.
 
@@ -226,6 +227,8 @@ molt follows the layout and tooling of
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-28: Lossless UTF-8 decoding (I5).** Binary output crashed `Command.__call__`.
+  `surrogateescape` keeps `.stdout: str` while preserving the bytes.
 - **2026-11-28: `CommandNotFound` → `CommandNotFoundError` (I1).** PEP 8 / ruff N818;
   pre-release, so no alias.
 - **2026-11-28: Every change lands via PR; CI is presubmit (PRs) and post-submit (main).**
