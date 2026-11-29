@@ -75,6 +75,44 @@ build(n=1)
 `molt.cd` and `molt.export` take effect immediately, and undo themselves at the
 end of a `with` block. `molt.options` is the thread-safe, context-local version.
 
+## Testing your scripts
+
+Fake the commands, run your code, check the result. Nothing real runs, and the
+test passes the same way on any machine:
+
+```python
+from molt.testing import fake
+
+def disk_usage(path: str) -> str:                  # the code under test
+    return molt.df("-h", path).lines()[-1].split()[4]
+
+with fake() as sh:
+    sh.on("df").returns("Filesystem Size Used Avail Use% Mounted\n/dev/sda1 100G 42G 58G 42% /\n")
+    assert disk_usage("/") == "42%"
+
+assert sh.called("df", "-h", "/")
+```
+
+With pytest it's a fixture, already registered, with no conftest to write:
+
+```python
+def test_deploy(molt_fake):
+    molt_fake.on("kubectl", "apply").returns("configured\n")
+    molt_fake.on("kubectl", "rollout", "status").fails(1, stderr="timed out")
+    ...  # call your script, then assert on its result and molt_fake.calls
+```
+
+- `sh.on(program, *args, **flags)` matches like the call does: kwargs become
+  flags, and args match in order. Reply with `.returns(stdout, json=...)`,
+  `.fails(code, stderr=...)`, `.calls(fn)` or `.raises(exc)`, or chain replies
+  for a sequence.
+- It's strict both ways. An unexpected command fails the test (and never runs),
+  and so does a rule that was never used. `sh.allow("ls")` lets a program run for real.
+- Inside the fake, a program exists only if the test registered it, so
+  `hasattr(molt, "docker")` is up to the test, not the machine.
+
+Each example ships with its tests, e.g. [`examples/k8s_health`](examples/k8s_health/test_k8s_health.py).
+
 ## Gotchas
 
 - **Python runs `>>` before `|`.** Write `(a() | b) >> "f"`, not `a() | b >> "f"`.

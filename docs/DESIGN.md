@@ -259,11 +259,11 @@ molt follows the layout and tooling of
 | Dependencies | zero at runtime, no extras. ★ Dev tools in uv `[dependency-groups]`, not published extras |
 | Lint | ruff, with armature's rule set (`I F COM N W E UP PLE PLW ANN G D B904`, google docstrings) ★ plus `B SIM RUF PT` |
 | Types | mypy `strict` ★ plus pyright strict, a `.pyi` stub, and stub-parity tests |
-| Tests | `tests/unit`, `tests/functional`, `tests/e2e` with markers, pytest-cov ★ plus invariant tags, design drift tests, and `tests/integration` (real docker + a kind cluster in CI; e2e uses fake tools on `$PATH`) |
+| Tests | `tests/unit`, `tests/functional`, `tests/e2e` with markers, pytest-cov ★ plus invariant tags, design drift tests, and `tests/integration` (real docker + a kind cluster in CI) |
 | Commands | `Makefile`: `check`, `test`, `lint`, `fmt` ★ `make check` is the one gate |
 | CI | GitHub Actions on ubuntu and macos ★ plus a job without jc installed (proves I9) |
 | Release | python-semantic-release, conventional commits ★ PyPI trusted publishing (no API token) |
-| Examples | `examples/<name>/__main__.py`, exercised by e2e tests |
+| Examples | `examples/<name>/__main__.py` plus `test_<name>.py` beside it, using `molt_fake` (the docs for "how do I test this"); real runs in e2e/integration |
 | License | GPL-3.0 (from the GitHub repo) |
 
 ## 6. Prior art

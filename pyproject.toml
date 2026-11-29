@@ -44,7 +44,7 @@ test = ["pytest>=9.2", "pytest-cov>=7.0", "pytest-xdist>=3.8"]
 default-groups = ["dev", "test"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "examples"]
 addopts = "--strict-markers --cov=molt --cov-branch --cov-report=term-missing:skip-covered -q"
 markers = [
     "invariant(*ids): design invariant(s) from docs/DESIGN.md this test verifies",
