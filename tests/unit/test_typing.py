@@ -9,6 +9,7 @@ from typing import assert_type
 import pytest
 
 import molt
+from molt._options import Scope
 
 inv = pytest.mark.invariant
 
@@ -35,3 +36,11 @@ def test_public_api_types(tmp_path: object, monkeypatch: pytest.MonkeyPatch) -> 
     assert_type(list(molt.echo("x")), list[str])
     assert_type("x" in molt.echo("x"), bool)
     assert_type(molt.false() or molt.echo("x"), molt.Result)
+    assert_type(molt.pwd @ "d", molt.Command)
+    assert_type(molt.bake(molt.ls, "x", l=True, _check=True), molt.Command)
+    with molt.options(check=False) as scope:
+        assert_type(scope, Scope)
+    with molt.cd(".") as here:
+        assert_type(here, molt.__builtin__.DirChange)
+    with molt.export(MOLT_TYPING="1") as change:
+        assert_type(change, molt.__builtin__.EnvChange)

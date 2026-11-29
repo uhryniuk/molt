@@ -1,10 +1,14 @@
-"""molt: every executable on $PATH, importable as a Python attribute.
+"""molt: every executable on $PATH as a Python object, composed with operators.
 
-import molt
-molt.ls("-la")                # runs `ls -la`, returns a Result
-molt.cd("/tmp")                # cd/export are in-process builtins
-molt.__builtin__.pwd()         # all builtins live here
-molt["python3.12"]("-V")       # any name, even non-identifiers
+Example:
+    import molt
+
+    molt.git.status(short=True)                  # git status --short
+    molt.ls() | molt.grep["py"] > "py.txt"       # pipe, then redirect
+    with molt.cd("/tmp"), molt.options(check=True):
+        molt.make()                              # raises on failure
+
+See docs/DESIGN.md for the operator table and invariants.
 """
 
 from __future__ import annotations
@@ -15,11 +19,12 @@ from importlib.metadata import version as _version
 from types import ModuleType
 
 from molt import _builtins as __builtin__
-from molt.command import STDOUT, Command, CommandNotFoundError, resolve
+from molt._options import options
+from molt.command import STDOUT, Command, CommandNotFoundError, bake, resolve
 from molt.result import Result
 
 __version__: str = _version("python-molt")
-__all__ = ["STDOUT", "Command", "CommandNotFoundError", "Result", "__builtin__", "cmd"]
+__all__ = ["STDOUT", "Command", "CommandNotFoundError", "Result", "__builtin__", "bake", "cmd", "options"]
 
 
 def cmd(name: str) -> Command:

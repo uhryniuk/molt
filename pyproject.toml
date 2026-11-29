@@ -106,3 +106,4 @@ include = ["src", "tests/unit/test_typing.py"]
 typeCheckingMode = "strict"
 pythonVersion = "3.14"
 reportIncompleteStub = false  # module __getattr__ is the whole point (I1)
+reportPrivateUsage = false  # Command's _fields are underscore-named on purpose (I3)

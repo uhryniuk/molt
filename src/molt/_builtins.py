@@ -8,14 +8,47 @@ from __future__ import annotations
 
 import os
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
+from types import TracebackType
+from typing import Self
 
 
-def cd(path: str | os.PathLike[str] = "~") -> Path:
-    """Change this process's working directory; returns the new one."""
+class DirChange(Path):
+    """The new working directory, returned by ``molt.cd``; ``with`` changes back on exit."""
+
+    _previous: Path
+
+    def __enter__(self) -> Self:
+        """Already applied by ``molt.cd``; nothing to do."""
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        """Return to the directory that was current before ``molt.cd``."""
+        os.chdir(self._previous)
+
+
+def cd(path: str | os.PathLike[str] = "~") -> DirChange:
+    """Change this process's working directory (I8).
+
+    Applies immediately; as a context manager it changes back on exit, even on
+    error. Like ``contextlib.chdir`` this changes the whole process. For a
+    thread-safe alternative use ``molt.options(cwd=...)`` or ``_cwd=``.
+
+    Example:
+        with molt.cd("/tmp"):
+            molt.ls()
+    """
+    previous = Path.cwd()
     os.chdir(Path(path).expanduser())
-    return Path.cwd()
+    change = DirChange(Path.cwd())
+    change._previous = previous
+    return change
 
 
 def pwd() -> Path:
@@ -23,9 +56,43 @@ def pwd() -> Path:
     return Path.cwd()
 
 
-def export(**variables: str) -> None:
-    """Set environment variables for this process and every command it runs."""
-    os.environ.update({k: str(v) for k, v in variables.items()})
+def _set_environ(variables: Mapping[str, str | None]) -> None:
+    for key, value in variables.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = str(value)
+
+
+class EnvChange:
+    """Returned by ``molt.export``; ``with`` restores the previous values on exit."""
+
+    def __init__(self, variables: Mapping[str, str | None]) -> None:
+        self._previous = {key: os.environ.get(key) for key in variables}
+        _set_environ(variables)
+
+    def __enter__(self) -> Self:
+        """Already applied by ``molt.export``; nothing to do."""
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        """Restore each variable to its previous value (or unset it)."""
+        _set_environ(self._previous)
+
+
+def export(**variables: str | None) -> EnvChange:
+    """Set (or, with None, unset) environment variables for this process (I8).
+
+    Applies immediately; as a context manager it restores the previous values
+    on exit. Like ``cd``, this changes the whole process; for one command use
+    ``_env=``, for a context-local default use ``molt.options(env=...)``.
+    """
+    return EnvChange(variables)
 
 
 def env() -> dict[str, str]:

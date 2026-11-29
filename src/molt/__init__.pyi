@@ -8,13 +8,15 @@
 from molt import _builtins as __builtin__
 from molt._builtins import cd as cd
 from molt._builtins import export as export
+from molt._options import options as options
 from molt.command import STDOUT as STDOUT
 from molt.command import Command as Command
 from molt.command import CommandNotFoundError as CommandNotFoundError
+from molt.command import bake as bake
 from molt.result import Result as Result
 
 __version__: str
-__all__ = ["STDOUT", "Command", "CommandNotFoundError", "Result", "__builtin__", "cmd"]
+__all__ = ["STDOUT", "Command", "CommandNotFoundError", "Result", "__builtin__", "bake", "cmd", "options"]
 
 def cmd(name: str) -> Command: ...
 def __getattr__(name: str) -> Command: ...
