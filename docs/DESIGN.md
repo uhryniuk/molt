@@ -259,7 +259,7 @@ molt follows the layout and tooling of
 | Dependencies | zero at runtime, no extras. ★ Dev tools in uv `[dependency-groups]`, not published extras |
 | Lint | ruff, with armature's rule set (`I F COM N W E UP PLE PLW ANN G D B904`, google docstrings) ★ plus `B SIM RUF PT` |
 | Types | mypy `strict` ★ plus pyright strict, a `.pyi` stub, and stub-parity tests |
-| Tests | `tests/unit`, `tests/functional`, `tests/e2e` with markers, pytest-cov ★ plus invariant tags, design drift tests, and `tests/integration` (real docker + a kind cluster in CI) |
+| Tests | `tests/unit`, `tests/functional`, `tests/e2e` with markers, branch coverage (`coverage run -m pytest`) ★ plus invariant tags, design drift tests, and `tests/integration` (real docker + a kind cluster in CI) |
 | Commands | `Makefile`: `check`, `test`, `lint`, `fmt` ★ `make check` is the one gate |
 | CI | GitHub Actions on ubuntu and macos ★ plus a job without jc installed (proves I9) |
 | Release | python-semantic-release, conventional commits ★ PyPI trusted publishing (no API token) |
@@ -345,7 +345,7 @@ iteration, `_out` callbacks and files, `_err=STDOUT`, `_check`, and
 | Pipelines | Stages run in order in-process; each stage's stdout is the next one's `call.stdin`. Exit status and stderr follow I7. | n/a |
 | Threads | One process-wide active fake (not a contextvar), so worker threads in a script see it too. Nesting is supported. | n/a |
 | pytest | The `molt_fake` fixture is auto-registered through a `pytest11` entry point. It needs no conftest and no extra dependency; pytest is imported only by the plugin. | RESPX's `respx_mock` |
-| Record/replay | `fake(record="cassette.json")` (T029): if the file is missing, run for real and record; if it exists, replay and fail on new calls. | VCR / Betamax "once" |
+| Record/replay | `fake(record="cassette.json")`: if the file is missing, commands without a rule run for real (buffered) and are recorded when the block succeeds; if it exists, each call replays as an exact rule on argv **and stdin** (repeats replay in order), and new or unused calls fail. Programs are stored by basename and cwd isn't matched, so cassettes are portable. | VCR / Betamax "once" |
 
 ### Faithfulness
 
@@ -355,6 +355,10 @@ Guaranteed by invariant I13 and checked by `tests/functional/test_parity.py`.
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-28: Record/replay cassettes (T029); coverage starts before pytest.**
+  Cassettes match on argv and stdin, not cwd, so they work on any machine. The
+  `molt_fake` entry point imports molt before pytest-cov could start, so
+  `make test` uses `coverage run -m pytest`.
 - **2026-11-28: I13 Fakes are faithful; `molt_fake` pytest fixture (T026, T027).**
   The fixture is auto-registered via `pytest11` and verifies at teardown only
   when the test itself passed, so failures aren't buried under "unused rule".

@@ -21,4 +21,5 @@ types:
 	uv run pyright
 
 test:
-	uv run pytest
+	uv run coverage run -m pytest
+	uv run coverage report
