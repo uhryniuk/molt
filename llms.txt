@@ -1,6 +1,6 @@
 # molt
 
-> Every executable on $PATH as a Python object, composed with operators: `import molt as m; m.git.status(short=True)`. No shell is involved, failures raise `m.CommandError` unless `_check=False`, and everything works under dry run, trace and test fakes. Python 3.14+, zero dependencies.
+> Every executable on $PATH as a Python object, composed with operators: `from molt import git; git.status(short=True)`. No shell is involved, failures raise `m.CommandError` unless `_check=False`, and everything works under dry run, trace and test fakes. Python 3.14+, zero dependencies.
 
 Before guessing at the API, run `python -m molt.examples` (installed with molt) to list runnable examples, `python -m molt.examples NAME` to read one, and `python -m molt.examples --covers FEATURE` to find the example for an option such as `_retry`.
 
