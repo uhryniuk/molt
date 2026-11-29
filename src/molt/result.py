@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from molt.command import Command
+    from molt.command import Command, Pipeline
 
 
 # Output is decoded as UTF-8 with surrogateescape: never raises, and invalid
@@ -111,12 +111,12 @@ class Result:
             return NotImplemented
         return self.save(path, append=True)
 
-    def __or__(self, other: Command) -> Result:
+    def __or__(self, other: Command | Pipeline) -> Result:
         """Pipe: run ``other`` with this result's stdout as its stdin (I7)."""
-        from molt.command import Command  # circular import
+        from molt.command import Command, Pipeline  # circular import
 
-        # Annotated as Command for type checkers; still check at runtime for untyped callers.
-        if isinstance(other, Command):  # pyright: ignore[reportUnnecessaryIsInstance]
+        # Annotated for type checkers; still check at runtime for untyped callers.
+        if isinstance(other, (Command, Pipeline)):  # pyright: ignore[reportUnnecessaryIsInstance]
             if not self.captured:
                 raise TypeError(f"nothing to pipe: {self.command}'s stdout was redirected, not captured")
             return other(_in=self)

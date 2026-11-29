@@ -20,11 +20,23 @@ from types import ModuleType
 
 from molt import _builtins as __builtin__
 from molt._options import options
-from molt.command import STDOUT, Command, CommandNotFoundError, bake, resolve
+from molt.command import STDOUT, Command, CommandNotFoundError, Pipeline, bake, pipe, resolve, stream
 from molt.result import Result
 
 __version__: str = _version("python-molt")
-__all__ = ["STDOUT", "Command", "CommandNotFoundError", "Result", "__builtin__", "bake", "cmd", "options"]
+__all__ = [
+    "STDOUT",
+    "Command",
+    "CommandNotFoundError",
+    "Pipeline",
+    "Result",
+    "__builtin__",
+    "bake",
+    "cmd",
+    "options",
+    "pipe",
+    "stream",
+]
 
 
 def cmd(name: str) -> Command:

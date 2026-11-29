@@ -4,6 +4,7 @@ Checked statically by mypy (all tests) and pyright (this file); assert_type is a
 no-op at runtime, so pytest only confirms the expressions evaluate.
 """
 
+from collections.abc import Iterator
 from typing import assert_type
 
 import pytest
@@ -37,6 +38,11 @@ def test_public_api_types(tmp_path: object, monkeypatch: pytest.MonkeyPatch) -> 
     assert_type("x" in molt.echo("x"), bool)
     assert_type(molt.false() or molt.echo("x"), molt.Result)
     assert_type(molt.pwd @ "d", molt.Command)
+    assert_type(molt.yes | molt.head["-n", "1"], molt.Pipeline)
+    assert_type((molt.yes | molt.head["-n", "1"])(), molt.Result)
+    assert_type(molt.echo("x") | (molt.cat | molt.cat), molt.Result)
+    assert_type(list(molt.printf["x"]), list[str])
+    assert_type(molt.stream(molt.cat, _in="x"), Iterator[str])
     assert_type(molt.bake(molt.ls, "x", l=True, _check=True), molt.Command)
     with molt.options(check=False) as scope:
         assert_type(scope, Scope)

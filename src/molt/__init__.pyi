@@ -12,11 +12,26 @@ from molt._options import options as options
 from molt.command import STDOUT as STDOUT
 from molt.command import Command as Command
 from molt.command import CommandNotFoundError as CommandNotFoundError
+from molt.command import Pipeline as Pipeline
 from molt.command import bake as bake
+from molt.command import pipe as pipe
+from molt.command import stream as stream
 from molt.result import Result as Result
 
 __version__: str
-__all__ = ["STDOUT", "Command", "CommandNotFoundError", "Result", "__builtin__", "bake", "cmd", "options"]
+__all__ = [
+    "STDOUT",
+    "Command",
+    "CommandNotFoundError",
+    "Pipeline",
+    "Result",
+    "__builtin__",
+    "bake",
+    "cmd",
+    "options",
+    "pipe",
+    "stream",
+]
 
 def cmd(name: str) -> Command: ...
 def __getattr__(name: str) -> Command: ...

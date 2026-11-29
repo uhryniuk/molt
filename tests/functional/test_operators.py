@@ -137,9 +137,3 @@ def test_or_is_shell_or():
     assert r.stdout == "fallback\n"
     r = molt.echo("first") or molt.echo("never")
     assert r.stdout == "first\n"
-
-
-@inv("I11")
-def test_command_pipe_command_is_reserved():
-    with pytest.raises(TypeError, match="reserved"):
-        _ = molt.echo | molt.cat  # type: ignore[operator]
