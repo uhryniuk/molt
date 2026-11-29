@@ -6,7 +6,7 @@ and are not part of the repo. This file is the public summary.
 
 ## How the plan is organized
 
-- **Milestones** (M0–M7) are shippable checkpoints with exit criteria.
+- **Milestones** (M0–M10) are shippable checkpoints with exit criteria.
 - **Tickets** are numbered in dependency order: a ticket only depends on
   lower-numbered tickets, so taking them in order is always valid. Tickets
   without a dependency between them can be done in parallel.
@@ -48,6 +48,15 @@ M7 Testability       T020 ── T024 ── T025 ─┬─ T026  pytest fixture
                                          ├─ T027  fake/real parity suite (I13)
                                          ├─ T028  dogfood + README "Testing"
                                          └─ T029  record/replay cassettes
+M8 Power-ups         T029 ── T030 trace ─┬─ T032 require
+                                         ├─ T033 retry
+                                         └─ T034 secrets
+                     T029 ── T031 glob
+                     T029 ── T035 background jobs ── T036 parallel
+M9 Remote            T030,T034,T035 ── T037 ── T038 ─┬─ T039 host groups (+T036) ─┐
+                                                     ├─ T040 put/get ───────────┼─ T042 MOLT_HOST=web1
+                                                     └─ T041 sudo ──────────────┘
+M10 Tables           T029 ── T043 ── T044
 ```
 
 ## Milestones
@@ -115,6 +124,39 @@ script's test as short as the script.
 
 **Exit:** testing a molt script needs no fake binaries, no `$PATH` tricks and
 no subprocess patching, and passes the same way on any machine.
+
+Order is by payoff: quick, daily-useful wins first. Each also builds a piece the
+big remote milestone needs (trace's renderer, secret redaction, background jobs,
+the parallel engine).
+
+### M8 Everyday power-ups
+- **T030** Trace mode (`MOLT_TRACE=1`, like `set -x`)
+- **T031** `m.glob()`: molt never expands `*`, so make it explicit and safe
+- **T032** `m.require("docker", "kubectl>=1.28")`: fail fast
+- **T033** Retries (`_retry=3`, `m.Retry(...)`)
+- **T034** `m.secret()`, redacted in dry run, trace and errors
+- **T035** Background processes (`_bg=True`) with guaranteed cleanup
+- **T036** `m.parallel()`: fan out with ordered Results
+
+**Exit:** the daily papercuts of scripting (`set -x`, globs, flaky commands,
+leaked tokens, `&` cleanup, `xargs -P`) each have a one-liner that's tested and
+faked like everything else.
+
+### M9 Remote: Ansible-style reach with molt's guarantees
+plumbum/Fabric/pyinfra parity (remote machines, groups, put/get, sudo), plus
+what none of them combine: no-shell quoting, test fakes, dry run, trace.
+- **T037** Spike: remote execution design (transports, quoting, connection reuse, interplay)
+- **T038** `with m.remote("web1"):` / `m.host("web1")`, plus docker/kubectl exec transports
+- **T039** Host groups: `m.hosts(...)` returning a GroupResult (built on T036)
+- **T040** `put`/`get` file transfer for every transport
+- **T041** sudo / become
+- **T042** `MOLT_HOST=web1 python deploy.py`: an unmodified script runs against a host or fleet
+
+**Exit:** a deploy script written once runs locally, on one host or on a fleet;
+it's tested with `molt_fake` and previewed with dry run.
+
+### M10 Tables
+- **T043** Spike: parsing table output (a corpus from real tools), then **T044** `Result.table()`
 
 ## Releasing
 
