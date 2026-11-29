@@ -49,45 +49,66 @@ keep it coherent (see I11):
    method or a builtin). The explicit spelling is what gets documented and
    type-checked first.
 
-### Shipped
+### The table
+
+Decided by the operator spike (T010). Rows marked † are not implemented yet.
 
 | Expression | Meaning | Explicit spelling | Returns |
 |---|---|---|---|
 | `cmd(*args, **flags)` | run | n/a | `Result` |
 | `cmd[a, b]` | bind args (inert) | n/a | `Command` |
 | `cmd.sub` | bind subcommand (`_`→`-`) | `cmd["sub"]` | `Command` |
-| `result \| cmd` | pipe stdout → stdin | `cmd(_in=result)` | `Result` |
+| `molt["name"]` | exact lookup | `molt.cmd("name")` | `Command` |
+| `result \| cmd` | run `cmd` with stdout as stdin | `cmd(_in=result)` | `Result` |
+| `"text" \| cmd`, `b"..." \| cmd` | run `cmd` with that data as stdin | `cmd(_in=data)` | `Result` |
+| `Path("f") \| cmd` | run `cmd` with the file as stdin | `cmd(_in=Path("f"))` | `Result` |
+| `cmd > "f"` | run, stdout → file | `cmd(_out="f")` | `Result` |
+| `cmd >> "f"` | run, stdout appended to file | `cmd(_out="f", _append=True)` | `Result` |
+| `cmd < "f"` | run, stdin ← file (str is a **path** here) | `cmd(_in=Path("f"))` | `Result` |
+| `result > "f"` | write captured stdout to a file | `result.save("f")` | same `Result` |
+| `result >> "f"` | append captured stdout to a file | `result.save("f", append=True)` | same `Result` |
+| `for line in result` | iterate stdout lines | `result.lines()` | `str` items |
+| `"x" in result` | substring of stdout | `"x" in result.stdout` | `bool` |
 | `bool(result)` | exit status 0? | `result.ok` | `bool` |
 | `str(result)` | stdout | `result.stdout` | `str` |
-| `molt["name"]` | exact lookup | `molt.cmd("name")` | `Command` |
+| `a() and b()` / `a() or b()` | shell `&&` / `\|\|`: plain Python short-circuit on `bool(result)`; no overload | n/a | `Result` |
+| `cmd @ "dir"` † | bind working directory (inert) | `molt.bake(cmd, _cwd="dir")` (T016) | `Command` |
 
-### Proposed (decided by the operator spike, T010)
+**Rule of thumb:** on a `Command`, `[]`, `.attr` and `@` *bind*; every other
+operator *runs it*. On a `Result`, operators never re-run anything; they feed it
+onward (`|`) or write it out (`>`, `>>`).
 
-| Expression | Candidate meaning | Explicit spelling |
-|---|---|---|
-| `result > "f"` / `result >> "f"` | write / append stdout to a file | `_out=`, `_append=True` |
-| `cmd < "f"` | run with a file as stdin | `_in=Path("f")` |
-| `cmd @ "dir"` | bind working directory | `_cwd=` (T014) |
-| `result & cmd` | `&&`: run cmd only if result ok | `result.then(cmd)` |
-| `for line in result`, `"x" in result` | iterate lines, substring test | `.lines()`, `in result.stdout` |
-| `cmd \| cmd` | lazy streaming pipeline (only if T019 says go) | `molt.pipe(...)` |
+### Rejected
 
-### Known hazards the spike must resolve
+- **`&` for `&&`.** Python's `and` already is `&&` (a Result is truthy iff it
+  succeeded, and calls are eager, so `make() and make.install()` short-circuits
+  exactly like a shell). `&` stays reserved; it means "background" in shells.
+- **`^` / methods for `||`.** `or` covers it, for the same reason.
+- **`len(result)`, `int(result)`, `result == "text"`.** Ambiguous: lines or
+  bytes, returncode or parsed output. Dataclass equality is kept.
+- **Env operators (`cmd % {...}`, `cmd + {...}`).** Unreadable; use
+  `molt.bake(cmd, _env=...)` (T016) or `_env=` (T014).
+- **`Command | Command`.** Reserved for a lazy streaming pipeline, if T019
+  goes ahead. Until then it's a `TypeError`.
 
-- **Precedence.** Python binds `>>`/`<<` and `&` **tighter** than `|`, and
-  comparisons (`<`, `>`) **looser**:
-  - `a() | b > "f"` → `(a() | b) > "f"`. Good, that reads like a shell.
-  - `a() | b >> "f"` → `a() | (b >> "f")`. So `>>` must also work on an inert
-    `Command`, as a binding.
-  - `a() & b | c` → `(a() & b) | c`. Good.
-- **Chained comparisons.** `cmd < "in" > "out"` becomes
-  `(cmd < "in") and ("in" > "out")`, a silent string comparison. This needs
-  parentheses, a lint, or the combination has to be avoided.
-- **`||` has no operator.** `|` is taken by pipes and `or` can't be
-  overloaded, so we'd use a method (`result.otherwise(cmd)`) or skip it.
-- **Typing.** Every operator must type-check precisely in mypy and pyright
-  (I10). That rules out signatures that depend on the runtime type of the
-  right-hand operand, unless they use overloads.
+### Hazards, and how they're handled
+
+- **Precedence.** Python binds `>>` and `&` **tighter** than `|`, and
+  comparisons (`<`, `>`, `in`) **looser**:
+  - `a() | b > "f"` → `(a() | b) > "f"`. Reads like a shell. ✓
+  - `a() | b >> "f"` → `a() | (b >> "f")`: `b` runs **without input**, and
+    then `Result | Result` raises a `TypeError` telling you to write
+    `(a() | b) >> "f"`. It's loud, never silent.
+- **Chained comparisons.** `cmd < "in" > "out"` is Python's
+  `(cmd < "in") and ("in" > "out")`: the output is silently **not** written.
+  No library can intercept this. Write `(cmd < "in") > "out"`, or
+  `cmd(_in=Path("in"), _out="out")`. The README calls this out.
+- **`cmd < "f"` treats a str as a path, while `_in="f"` treats it as data.**
+  `<` mirrors the shell (`sort < file`); `_in` mirrors sh. `"data" | cmd` is the
+  operator for data.
+- **Typing.** Every row is pinned with `assert_type` in
+  `tests/unit/test_typing.py` and checked by mypy and pyright (I10). The
+  prototype in T010 checked all of them in both checkers.
 
 ## 3. Invariants
 
@@ -242,6 +263,11 @@ molt follows the layout and tooling of
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-28: Operator table decided (I11; spike T010).** Command operators
+  run (except `[]`, `.attr`, `@`, which bind); Result operators feed or write.
+  `and`/`or` are `&&`/`||` for free, so `&`/`^` stay unused. `a() | b >> f` is
+  a loud TypeError rather than a binding, which keeps "operators on a Command
+  run" without exceptions.
 - **2026-11-28: Redirection options `_out`/`_err`/`_append`/`_in=Path` (I5, I7; T009).**
   Same convention as sh: str to `_in` is data, str to `_out` is a path. Line
   callbacks use Popen with a thread per pipe; still only inside `command.py`.
