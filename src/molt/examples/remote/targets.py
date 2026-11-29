@@ -15,14 +15,14 @@ Run:    python -m molt.examples targets --run
 
 import molt as m
 
-targets = [
-    "deploy@web1:2222",
-    "docker://api",
-    "podman://api",
-    "kubectl://api-0?namespace=prod&container=app",
-    m.docker.exec["-i", "-u", "app", "api"],
-]
 with m.options(dry_run=True):  # each shows up as [label] in dry run, trace and test fakes
+    targets = [
+        "deploy@web1:2222",
+        "docker://api",
+        "podman://api",
+        "kubectl://api-0?namespace=prod&container=app",
+        m.docker.exec["-i", "-u", "app", "api"],  # under dry run, docker needn't be installed
+    ]
     for target in targets:
         m.echo("hi", _remote=target)
     with m.remote("web1", port=2222, identity="~/.ssh/deploy"):
