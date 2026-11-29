@@ -51,8 +51,7 @@ keep it coherent (see I11):
 
 ### The table
 
-Decided by the operator spike (T010). Rows marked † are not implemented yet;
-every other row is pinned by `tests/functional/test_operators.py` (behaviour)
+Decided by the operator spike (T010). Every row is pinned by `tests/functional/test_operators.py` (behaviour)
 and `tests/unit/test_typing.py` (types).
 
 | Expression | Meaning | Explicit spelling | Returns |
@@ -74,7 +73,7 @@ and `tests/unit/test_typing.py` (types).
 | `bool(result)` | exit status 0? | `result.ok` | `bool` |
 | `str(result)` | stdout | `result.stdout` | `str` |
 | `a() and b()` / `a() or b()` | shell `&&` / `\|\|`: plain Python short-circuit on `bool(result)`; no overload | n/a | `Result` |
-| `cmd @ "dir"` † | bind working directory (inert) | `molt.bake(cmd, _cwd="dir")` (T016) | `Command` |
+| `cmd @ "dir"` | bind working directory (inert) | `molt.bake(cmd, _cwd="dir")` | `Command` |
 
 **Rule of thumb:** on a `Command`, `[]`, `.attr` and `@` *bind*; every other
 operator *runs it*. On a `Result`, operators never re-run anything; they feed it
@@ -181,7 +180,8 @@ use `cmd[...]`, because the right side already ran without input. Piping a
 Result whose stdout wasn't captured (`_out`, `_tty`) raises `TypeError`.
 
 ### I8 Builtins
-All builtins live in `molt.__builtin__`. Only builtins that **must** run
+All builtins live in `molt.__builtin__`. `cd` and `export` apply immediately
+and, used with `with`, restore the previous directory or variables on exit (I12). Only builtins that **must** run
 in-process (they mutate this process: `cd`, `export`) shadow `$PATH` at
 `molt.<name>`. `molt.cmd("cd")` / `molt["cd"]` still reach the real executable. Everything else (`pwd`, `env`, `which`) still
 resolves to the real executable.
@@ -201,14 +201,25 @@ with `assert_type`, checked by both mypy and pyright.
 Every operator either runs now (→ `Result`) or binds (→ inert `Command`), and
 each one has an explicit, non-operator spelling with identical behaviour (§2).
 
+### I12 Scoped defaults
+Option precedence, highest first: a per-call `_option` > options baked into the
+Command (`molt.bake(cmd, _opt=...)`, `cmd @ dir`) > the innermost
+`molt.options(...)` scope. `_env` layers **merge** rather than replace.
+`molt.options` is context-local (`contextvars`: threads and asyncio tasks are
+isolated). `molt.cd`, `molt.export` and `molt.options` all share one shape:
+**they apply when called, and `with` undoes them on exit.** `cd`/`export` change
+the real process, like `contextlib.chdir`; `options(cwd=, env=)` is the
+thread-safe alternative.
+
 ## 4. Architecture
 
 ```
 src/molt/
   __init__.py   module __getattr__/__dir__, _MoltModule (for molt[...]), exports
   __init__.pyi  type stub: the public API as type checkers see it
-  command.py    Command (bind, call, flag mapping), resolve(); the only place processes start
-  result.py     Result (text, ok, lines, json, parse, operators)
+  command.py    Command (bind, call, flags, operators), bake(), resolve(); the only place processes start
+  result.py     Result (text, ok, lines, json, parse, save, operators)
+  _options.py   options() scopes, precedence merge (I12)
   _builtins.py  cd, pwd, export, env, which, path_executables, SHADOWED
 ```
 
@@ -271,6 +282,11 @@ molt follows the layout and tooling of
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-28: Scoped defaults, new invariant I12 (spike T015; T016, T017).**
+  One shape for `cd`/`export`/`options`: apply when called, `with` undoes.
+  `cd`/`export` stay real process changes (matching `contextlib.chdir`, and
+  what "cd" means); `options` uses contextvars for the thread-safe case.
+  `molt.bake` binds args, flags and options; `@` is `bake(_cwd=)`.
 - **2026-11-28: `_cwd`, `_env`, `_timeout` (I4, I5; T014, T018).** `_env` merges
   (sh replaces, which surprises people); `None` removes a variable, so no
   separate "replace" flag is needed. A timeout raises: it's molt killing the

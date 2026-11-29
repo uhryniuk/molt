@@ -12,10 +12,11 @@ import subprocess
 import threading
 from collections.abc import Callable, Mapping
 from contextlib import ExitStack, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import IO, Any, Final, Never, NoReturn, cast
 
+from molt._options import OPTION_NAMES, current, freeze_env, merge
 from molt.result import Result, decode, encode
 
 
@@ -275,11 +276,12 @@ class Command:
     _name: str
     _path: str
     _bound: tuple[str, ...] = ()
+    _opts: tuple[tuple[str, object], ...] = ()  # baked ``_`` options (molt.bake, @)
 
     def __getitem__(self, args: object) -> Command:
         """Bind arguments, returning a new inert Command. Nothing runs."""
         items = cast("tuple[object, ...]", args) if isinstance(args, tuple) else (args,)
-        return Command(self._name, self._path, self._bound + tuple(_arg(a) for a in items))
+        return replace(self, _bound=self._bound + tuple(_arg(a) for a in items))
 
     def __getattr__(self, name: str) -> Command:
         """Bind a subcommand: ``molt.git.cherry_pick`` is ``molt.git["cherry-pick"]``.
@@ -298,17 +300,18 @@ class Command:
         _in: Stdin = None,
         _out: Sink = None,
         _err: Sink = None,
-        _append: bool = False,
+        _append: bool | None = None,
         _cwd: str | os.PathLike[str] | None = None,
         _env: Mapping[str, str | None] | None = None,
         _timeout: float | None = None,
-        _tty: bool = False,
-        _check: bool = False,
+        _tty: bool | None = None,
+        _check: bool | None = None,
         **flags: object,
     ) -> Result:
         """Run the command to completion.
 
         Argv is ``path, *bound, *flags, *args``; keyword arguments become flags (I6).
+        Options left as None fall back to baked options, then ``molt.options`` (I12).
 
         Args:
             *args: Positional arguments, converted with ``str``/``os.fspath``.
@@ -341,13 +344,30 @@ class Command:
         """
         if reserved := [k for k in flags if k.startswith("_")]:
             raise TypeError(f"unknown molt option(s): {', '.join(reserved)}")
+        given = {
+            "_in": _in,
+            "_out": _out,
+            "_err": _err,
+            "_append": _append,
+            "_cwd": _cwd,
+            "_env": _env,
+            "_timeout": _timeout,
+            "_tty": _tty,
+            "_check": _check,
+        }
+        o = merge(current(), dict(self._opts), {k: v for k, v in given.items() if v is not None})
+        _in, _out, _err = cast("Stdin", o.get("_in")), cast("Sink", o.get("_out")), cast("Sink", o.get("_err"))
         argv = [self._path, *self._bound]
         for key, value in flags.items():
             argv += _flag(key, value)
         argv += [_arg(a) for a in args]
 
-        proc_opts = _Proc(cwd=_cwd, env=_environment(_env), timeout=_timeout)
-        if _tty:
+        proc_opts = _Proc(
+            cwd=cast("str | os.PathLike[str] | None", o.get("_cwd")),
+            env=_environment(cast("Mapping[str, str | None] | None", o.get("_env"))),
+            timeout=cast("float | None", o.get("_timeout")),
+        )
+        if o.get("_tty"):
             if (_in, _out, _err) != (None, None, None):
                 raise ValueError("_tty is mutually exclusive with _in, _out and _err")
             returncode = subprocess.run(
@@ -361,10 +381,11 @@ class Command:
         else:
             with ExitStack() as stack:
                 stdin, data = _plan_stdin(_in, stack)
-                out = _plan_sink(_out, append=_append, stack=stack, err=False)
-                err = _plan_sink(_err, append=_append, stack=stack, err=True)
+                append = bool(o.get("_append"))
+                out = _plan_sink(_out, append=append, stack=stack, err=False)
+                err = _plan_sink(_err, append=append, stack=stack, err=True)
                 result = _run(argv, stdin, data, out, err, proc_opts)
-        if _check and not result.ok:
+        if o.get("_check") and not result.ok:
             raise subprocess.CalledProcessError(result.returncode, argv, result.stdout, result.stderr)
         return result
 
@@ -388,6 +409,12 @@ class Command:
             return NotImplemented
         return self(_in=Path(path))
 
+    def __matmul__(self, cwd: str | os.PathLike[str]) -> Command:
+        """``cmd @ "dir"``: bind a working directory (inert). Same as ``molt.bake(cmd, _cwd=dir)``."""
+        if not isinstance(cwd, (str, os.PathLike)):  # pyright: ignore[reportUnnecessaryIsInstance]
+            return NotImplemented
+        return bake(self, _cwd=cwd)
+
     def __or__(self, other: Never) -> NoReturn:
         """``Command | Command`` is reserved for streaming pipelines (DESIGN.md §2).
 
@@ -406,7 +433,33 @@ class Command:
     def __repr__(self) -> str:
         """Show the name, bound args and resolved path."""
         bound = "".join(f" {a}" for a in self._bound)
-        return f"<molt.Command {self._name}{bound} -> {self._path}>"
+        opts = "".join(f" {k}={v!r}" for k, v in self._opts)
+        return f"<molt.Command {self._name}{bound}{opts} -> {self._path}>"
+
+
+def bake(cmd: Command, *args: object, **kwargs: object) -> Command:
+    """Return ``cmd`` with arguments, flags and ``_`` options bound (inert, I3).
+
+    Args and flags are appended to the bound argv (args first, so
+    ``bake(molt.git, "status", short=True)`` is ``git status --short``); ``_``
+    options become defaults for every call, overridable per call (I12).
+
+    Example:
+        repo = molt.bake(molt.git, C="~/src/molt")   # git -C ~/src/molt ...
+        build = molt.bake(molt.make, _cwd="build", _check=True)
+    """
+    opts = {k: v for k, v in kwargs.items() if k.startswith("_")}
+    if unknown := sorted(opts.keys() - OPTION_NAMES):
+        raise TypeError(f"unknown molt option(s): {', '.join(unknown)}")
+    flags = [part for k, v in kwargs.items() if not k.startswith("_") for part in _flag(k, v)]
+    merged = merge(dict(cmd._opts), opts)
+    if (env := merged.get("_env")) is not None:
+        merged["_env"] = freeze_env(env)
+    return replace(
+        cmd,
+        _bound=cmd._bound + tuple(_arg(a) for a in args) + tuple(flags),
+        _opts=tuple(merged.items()),
+    )
 
 
 def resolve(name: str, *, exact: bool = False) -> Command:
