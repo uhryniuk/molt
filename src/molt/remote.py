@@ -18,13 +18,15 @@ Arguments still never meet a shell unquoted (I2, I14): shell transports (ssh)
 from __future__ import annotations
 
 import shlex
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, field, replace
 from typing import Protocol, runtime_checkable
 from urllib.parse import parse_qs, urlsplit
 
-from molt._options import Scope, options
-from molt.command import Command
+from molt._options import Scope, current, options
+from molt._secrets import redact
+from molt.command import Command, Pipeline, _fan_out
+from molt.result import Result
 
 Env = tuple[tuple[str, str | None], ...]
 
@@ -193,3 +195,146 @@ class Host:
 def host(target: object, *, port: int | None = None, identity: str | None = None) -> Host:
     """A handle for running commands on one target (see ``transport`` for targets)."""
     return Host(transport(target, port=port, identity=identity))
+
+
+# --- groups (T039) --------------------------------------------------------------
+
+
+class GroupResult(Mapping[str, Result]):
+    """Each host's Result, in the order the hosts were given."""
+
+    def __init__(self, results: Mapping[str, Result]) -> None:
+        """Built by a group call."""
+        self._results = dict(results)
+
+    def __getitem__(self, host: str) -> Result:
+        """The Result for one host."""
+        return self._results[host]
+
+    def __iter__(self) -> Iterator[str]:
+        """Host labels, in order."""
+        return iter(self._results)
+
+    def __len__(self) -> int:
+        """Number of hosts."""
+        return len(self._results)
+
+    @property
+    def ok(self) -> bool:
+        """Whether every host succeeded."""
+        return all(r.ok for r in self._results.values())
+
+    def __bool__(self) -> bool:
+        """Same as ``ok``, so ``and``/``or`` work like for a single Result."""
+        return self.ok
+
+    @property
+    def failed(self) -> dict[str, Result]:
+        """The hosts that failed, with their Results."""
+        return {h: r for h, r in self._results.items() if not r.ok}
+
+    def __str__(self) -> str:
+        """Every host's stdout, each line prefixed ``host | ``."""
+        width = max((len(h) for h in self._results), default=0)
+        return "".join(f"{h:<{width}} | {line}\n" for h, r in self._results.items() for line in r.lines())
+
+    def __repr__(self) -> str:
+        """Hosts with their exit status."""
+        inner = ", ".join(f"{h}: exit {r.returncode}" for h, r in self._results.items())
+        return f"<molt.GroupResult {inner}>"
+
+
+class GroupError(Exception):
+    """A group call failed on some hosts under ``_check``; ``.results`` has them all."""
+
+    def __init__(self, results: GroupResult) -> None:
+        """Lists every failed host with its exit status and last stderr line."""
+        self.results = results
+        lines: list[str] = []
+        for host, r in results.failed.items():
+            last = r.stderr.strip().splitlines()[-1:] or [""]
+            lines.append(f"  {host}: exit {r.returncode}" + (f": {redact(last[0])}" if last[0] else ""))
+        super().__init__(f"failed on {len(results.failed)} of {len(results)} hosts:\n" + "\n".join(lines))
+
+
+@dataclass(frozen=True, slots=True)
+class GroupCommand:
+    """A command bound for every host of a group; call it to run everywhere at once."""
+
+    _group: Group
+    _cmd: Command
+
+    def __getattr__(self, name: str) -> GroupCommand:
+        """Bind a subcommand, as on a Command."""
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return GroupCommand(self._group, getattr(self._cmd, name))
+
+    def __getitem__(self, args: object) -> GroupCommand:
+        """Bind arguments, as on a Command."""
+        return GroupCommand(self._group, self._cmd[args])
+
+    def __call__(self, *args: object, **flags: object) -> GroupResult:
+        """Run on every host concurrently; never stops early (see ``Group``).
+
+        Raises:
+            GroupError: ``_check`` is in effect and any host failed.
+        """
+        check = flags.pop("_check", current().get("_check"))
+        calls: list[tuple[Command | Pipeline, tuple[object, ...], Mapping[str, object]]] = [
+            (replace(self._cmd, _opts=(*self._cmd._opts, ("_remote", t))), args, flags) for t in self._group._hosts
+        ]
+        results, _ = _fan_out(calls, jobs=self._group._jobs, fail_fast=False)
+        grouped = GroupResult({t.label: r for t, r in zip(self._group._hosts, results, strict=True)})
+        if check and not grouped.ok:
+            raise GroupError(grouped)
+        return grouped
+
+
+@dataclass(frozen=True, slots=True)
+class Group:
+    """Several targets at once: ``web = m.hosts("web1", "web2")``, then ``web.uptime()``.
+
+    Every host runs (``jobs`` at a time) and you get a ``GroupResult``. A group
+    never stops halfway: interrupting a fleet mid-change is worse than finishing,
+    so ``_check`` raises ``GroupError`` afterwards, listing every failed host.
+    """
+
+    _hosts: tuple[Transport, ...]
+    _jobs: int = 10
+
+    def __getattr__(self, name: str) -> GroupCommand:
+        """A command on every host."""
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return self[name.replace("_", "-")]
+
+    def __getitem__(self, name: str) -> GroupCommand:
+        """A command on every host, by exact name."""
+        return GroupCommand(self, Command(name, name))
+
+    def __len__(self) -> int:
+        """Number of hosts."""
+        return len(self._hosts)
+
+    def __repr__(self) -> str:
+        """The hosts."""
+        return f"<molt.Group {', '.join(t.label for t in self._hosts)}>"
+
+
+def hosts(*targets: object, jobs: int = 10) -> Group:
+    """A group of targets (anything ``host()`` takes); commands run on all of them.
+
+    Example:
+        web = m.hosts("web1", "web2", "deploy@web3")
+        print(web.uptime())                 # web1 | 10:02 up 3 days ...
+        web.systemctl.restart("api", _check=True)
+
+    Raises:
+        ValueError: Two targets share a label (the GroupResult key).
+    """
+    transports = tuple(t._transport if isinstance(t, Host) else transport(t) for t in targets)
+    labels = [t.label for t in transports]
+    if dupes := sorted({label for label in labels if labels.count(label) > 1}):
+        raise ValueError(f"hosts share a label: {', '.join(dupes)}")
+    return Group(transports, jobs)

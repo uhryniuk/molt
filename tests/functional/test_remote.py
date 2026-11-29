@@ -171,3 +171,10 @@ def test_locally_resolved_commands_run_by_name_remotely(transports):
     assert (m.printf["x"] | m.cat)(_remote="web1").stdout == "x"
     assert "-- true" in transports.read_text()
     assert m.cmd("/bin/echo")("abs", _remote="web1").stdout == "abs\n"  # an explicit path is the name
+
+
+@inv("I14")
+def test_group_over_real_quoting():
+    result = m.hosts("web1", "deploy@web2").printf("%s\\n", *ARGS)
+    assert result.ok
+    assert all(r.lines() == ARGS for r in result.values())

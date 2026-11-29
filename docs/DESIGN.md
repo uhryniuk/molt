@@ -407,12 +407,16 @@ api = m.host("docker://api")                 # docker/podman/kubectl exec too
 | Speed | OpenSSH connection sharing (`ControlMaster=auto`, `ControlPersist=60s`), plus `BatchMode=yes` so scripts never hang on a prompt. No paramiko. |
 | Pipelines | Each stage runs on the target; data between stages flows through this machine (one transport process per stage). |
 | Fakes, dry run, trace | All show the target-side command and `[host]`; `Call.host` records the target. Secrets are redacted in the forwarded string's display. |
+| Groups | `m.hosts(...)` returns a `Group`; calling a command on it runs every host concurrently (`jobs`) and returns a `GroupResult` (host to Result; `.ok`, `.failed`, prefixed `str()`). A group never stops halfway, since interrupting a fleet mid-change is worse; `_check` raises `GroupError` listing every failed host afterwards (as Fabric does). |
 | Known limits | Killing a local ssh doesn't always stop the remote process without a pty (`_tty`); the ssh command line (and so any secret in it) is visible in local `ps`. |
 
 ## 10. Decision log
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-29: Host groups (T039).** Built on the same `_fan_out` engine as
+  `parallel()`, but never fail-fast: a half-deployed fleet is the worst outcome.
+  `GroupError` lists every failed host with its last stderr line.
 - **2026-11-29: `CommandError` shows stderr.** `_check` failures raise
   `molt.CommandError`, a `CalledProcessError` subclass whose message ends with
   the last 10 lines of (redacted) stderr, because a bare "exit status 125" in CI

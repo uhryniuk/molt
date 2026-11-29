@@ -1049,13 +1049,31 @@ def parallel(targets: Iterable[Command | Pipeline], *, jobs: int = 8, **options:
         subprocess.CalledProcessError: With ``_check``, from the first failure.
         ValueError: ``jobs`` is less than 1.
     """
-    if jobs < 1:
-        raise ValueError("jobs must be at least 1")
-    items = list(targets)
     if unknown := sorted({k for k in options if k.startswith("_")} - OPTION_NAMES):
         raise TypeError(f"unknown molt option(s): {', '.join(unknown)}")
-    check = options.get("_check", current().get("_check"))
-    results: list[Result | None] = [None] * len(items)
+    check = bool(options.get("_check", current().get("_check")))
+    calls: list[tuple[Command | Pipeline, tuple[object, ...], Mapping[str, object]]] = [
+        (t, (), options) for t in targets
+    ]
+    results, failure = _fan_out(calls, jobs=jobs, fail_fast=check)
+    if failure is not None:
+        _checked(failure, {"_check": True})
+    return results
+
+
+Call = tuple["Command | Pipeline", tuple[object, ...], Mapping[str, object]]
+
+
+def _fan_out(calls: list[Call], *, jobs: int, fail_fast: bool) -> tuple[list[Result], Result | None]:
+    """Run calls concurrently (at most ``jobs``); Results in input order.
+
+    With ``fail_fast``, the first failure kills the running calls and skips the
+    rest; it's returned so the caller decides how to raise. Shared by
+    ``parallel`` and host groups.
+    """
+    if jobs < 1:
+        raise ValueError("jobs must be at least 1")
+    results: list[Result | None] = [None] * len(calls)
     running: dict[int, Job] = {}
     lock = threading.Lock()
     failed = threading.Event()
@@ -1065,7 +1083,8 @@ def parallel(targets: Iterable[Command | Pipeline], *, jobs: int = 8, **options:
     def run(index: int) -> None:
         if failed.is_set():
             return
-        job = context.copy().run(spawn, items[index], **{**options, "_check": False})
+        target, args, flags = calls[index]
+        job = context.copy().run(spawn, target, *args, **{**flags, "_check": False})
         with lock:
             running[index] = job
         try:
@@ -1074,7 +1093,7 @@ def parallel(targets: Iterable[Command | Pipeline], *, jobs: int = 8, **options:
             with lock:
                 running.pop(index, None)
         results[index] = result
-        if check and not result.ok:
+        if fail_fast and not result.ok:
             with lock:
                 if failed.is_set():  # another failure got there first, or we were killed
                     return
@@ -1085,11 +1104,9 @@ def parallel(targets: Iterable[Command | Pipeline], *, jobs: int = 8, **options:
                 other.kill(grace=1.0)
 
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        for future in [pool.submit(run, i) for i in range(len(items))]:
+        for future in [pool.submit(run, i) for i in range(len(calls))]:
             future.result()  # surface errors such as a missing cwd
-    if first_failure:
-        _checked(first_failure[0], {"_check": True})
-    return [cast("Result", r) for r in results]
+    return [cast("Result", r) for r in results], (first_failure[0] if first_failure else None)
 
 
 _DONE: Final = object()
