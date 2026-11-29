@@ -161,3 +161,13 @@ def test_exec_tty_flag():
 def test_host_reserves_underscore_attributes():
     with pytest.raises(AttributeError):
         _ = m.host("web1")._private
+
+
+@inv("I14")
+def test_locally_resolved_commands_run_by_name_remotely(transports):
+    true = m.true  # resolved here, to an absolute local path
+    assert true._path.startswith("/")
+    assert true(_remote="web1").ok
+    assert (m.printf["x"] | m.cat)(_remote="web1").stdout == "x"
+    assert "-- true" in transports.read_text()
+    assert m.cmd("/bin/echo")("abs", _remote="web1").stdout == "abs\n"  # an explicit path is the name

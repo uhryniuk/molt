@@ -711,8 +711,15 @@ class Command:
         }
         return self._run(args, flags, {k: v for k, v in given.items() if v is not None})
 
-    def _argv(self, args: tuple[object, ...] = (), flags: Mapping[str, object] | None = None) -> list[str]:
-        argv = [self._path, *self._bound]
+    def _argv(
+        self,
+        args: tuple[object, ...] = (),
+        flags: Mapping[str, object] | None = None,
+        *,
+        remote: bool = False,
+    ) -> list[str]:
+        # On a remote target, run the name as written: our local path means nothing there.
+        argv = [self._name if remote else self._path, *self._bound]
         for key, value in (flags or {}).items():
             argv += _flag(key, value)
         return argv + [_arg(a) for a in args]
@@ -725,7 +732,7 @@ class Command:
         on_start: OnStart | None = None,
     ) -> Result:
         o = merge(current(), dict(self._opts), given)
-        return _execute([_stage(self._argv(args, flags), o)], o, on_start)
+        return _execute([_stage(self._argv(args, flags, remote=o.get("_remote") is not None), o)], o, on_start)
 
     # Operators (DESIGN.md §2): every operator except [], .attr and @ runs the command.
 
@@ -840,7 +847,10 @@ class Pipeline:
     ) -> Result:
         del args, flags  # pipelines take no arguments; bind them on the stages
         scope = current()
-        stages = [_stage(c._argv(), merge(scope, dict(c._opts), given)) for c in self._stages]
+        stages = [
+            _stage(c._argv(remote=(so := merge(scope, dict(c._opts), given)).get("_remote") is not None), so)
+            for c in self._stages
+        ]
         return _execute(stages, merge(scope, given), on_start)
 
     def __or__(self, other: Command | Pipeline) -> Pipeline:
