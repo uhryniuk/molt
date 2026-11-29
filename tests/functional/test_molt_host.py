@@ -82,3 +82,11 @@ def test_fleet_main_in_process(env, capfd, monkeypatch):
     out, err = capfd.readouterr()
     assert out.count("web1 | hello from the script") == 2
     assert "failed on 1 of 2 hosts: bad" in err
+
+
+def test_fleet_under_dry_run_runs_the_script_and_dry_runs_its_commands(env):
+    r = run("-m", "molt.fleet", "-j", "1", "web1,web2", str(env / "script.py"), MOLT_DRY_RUN="1")
+    assert r.returncode == 0, r.stderr
+    assert "web1 | [dry-run] [web1] echo 'hello from' 'the script'" in r.stderr  # the script ran...
+    assert "web2 | [dry-run] [web2] true" in r.stderr
+    assert not (env / "ssh.log").exists()  # ...and nothing reached a host

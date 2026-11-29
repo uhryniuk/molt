@@ -88,7 +88,7 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["D", "ANN"]
 "examples/**" = ["D", "ANN"]
-"src/molt/examples/*/**" = ["D", "ANN"]
+"src/molt/examples/*/**" = ["D", "ANN", "E501"]  # # Output: lines are what the program prints
 "docs/**" = ["D", "ANN"]
 "*.pyi" = ["D"]
 
