@@ -10,7 +10,7 @@ import os
 import shutil
 import subprocess
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -125,7 +125,36 @@ def _write_back(f: IO[Any], data: bytes) -> None:
         f.write(data)
 
 
-def _run(argv: list[str], stdin: int | IO[Any], data: bytes | None, out: _Stream, err: _Stream) -> Result:
+@dataclass(frozen=True, slots=True)
+class _Proc:
+    """Process-level options shared by every execution path."""
+
+    cwd: str | os.PathLike[str] | None = None
+    env: dict[str, str] | None = None  # the full environment, or None to inherit
+    timeout: float | None = None
+
+
+def _environment(overrides: Mapping[str, str | None] | None) -> dict[str, str] | None:
+    """Merge ``_env`` over os.environ; a None value removes the variable."""
+    if overrides is None:
+        return None
+    env = dict(os.environ)
+    for key, value in overrides.items():
+        if value is None:
+            env.pop(key, None)
+        else:
+            env[key] = str(value)
+    return env
+
+
+def _run(
+    argv: list[str],
+    stdin: int | IO[Any],
+    data: bytes | None,
+    out: _Stream,
+    err: _Stream,
+    proc_opts: _Proc,
+) -> Result:
     if out.callback is None and err.callback is None:
         proc = subprocess.run(
             argv,
@@ -133,11 +162,14 @@ def _run(argv: list[str], stdin: int | IO[Any], data: bytes | None, out: _Stream
             input=data,
             stdout=out.target,
             stderr=err.target,
+            cwd=proc_opts.cwd,
+            env=proc_opts.env,
+            timeout=proc_opts.timeout,
             check=False,
         )
         returncode, out_bytes, err_bytes = proc.returncode, proc.stdout or b"", proc.stderr or b""
     else:
-        returncode, out_bytes, err_bytes = _run_streaming(argv, stdin, data, out, err)
+        returncode, out_bytes, err_bytes = _run_streaming(argv, stdin, data, out, err, proc_opts)
 
     for stream, raw in ((out, out_bytes), (err, err_bytes)):
         if stream.writeback is not None:
@@ -157,9 +189,24 @@ def _run_streaming(
     data: bytes | None,
     out: _Stream,
     err: _Stream,
+    proc_opts: _Proc,
 ) -> tuple[int, bytes, bytes]:
     """Popen with a thread per pipe, so callbacks see lines as they arrive."""
-    proc = subprocess.Popen(argv, stdin=stdin, stdout=out.target, stderr=err.target)
+    proc = subprocess.Popen(
+        argv,
+        stdin=stdin,
+        stdout=out.target,
+        stderr=err.target,
+        cwd=proc_opts.cwd,
+        env=proc_opts.env,
+    )
+    timed_out = threading.Event()
+
+    def expire() -> None:
+        timed_out.set()
+        proc.kill()
+
+    timer = threading.Timer(proc_opts.timeout, expire) if proc_opts.timeout is not None else None
     collected: dict[str, bytes] = {}
     failures: list[BaseException] = []
 
@@ -192,13 +239,19 @@ def _run_streaming(
     ]
     if proc.stdin is not None:
         threads.append(threading.Thread(target=feed, args=(proc.stdin, data or b""), daemon=True))
+    if timer is not None:
+        timer.start()
     for t in threads:
         t.start()
     for t in threads:
         t.join()
     returncode = proc.wait()
+    if timer is not None:
+        timer.cancel()
     if failures:
         raise failures[0]
+    if timed_out.is_set():
+        raise subprocess.TimeoutExpired(argv, cast("float", proc_opts.timeout))
     return returncode, collected.get("out", b""), collected.get("err", b"")
 
 
@@ -246,6 +299,9 @@ class Command:
         _out: Sink = None,
         _err: Sink = None,
         _append: bool = False,
+        _cwd: str | os.PathLike[str] | None = None,
+        _env: Mapping[str, str | None] | None = None,
+        _timeout: float | None = None,
         _tty: bool = False,
         _check: bool = False,
         **flags: object,
@@ -264,6 +320,11 @@ class Command:
                 ``Result.stdout`` empty.
             _err: Like ``_out`` for stderr; ``molt.STDOUT`` merges it into stdout.
             _append: Append to ``_out``/``_err`` files instead of truncating them.
+            _cwd: Working directory for this process only.
+            _env: Variables merged over the current environment for this process
+                only; a None value removes that variable.
+            _timeout: Seconds before the process is killed and
+                ``subprocess.TimeoutExpired`` is raised.
             _tty: Inherit stdin/stdout/stderr and capture nothing, for
                 interactive programs like vim, top or less.
             _check: Raise ``CalledProcessError`` on a non-zero exit.
@@ -276,6 +337,7 @@ class Command:
             TypeError: An unknown ``_`` option was passed.
             ValueError: ``_tty`` was combined with ``_in``/``_out``/``_err``.
             subprocess.CalledProcessError: ``_check`` was set and the exit code was non-zero.
+            subprocess.TimeoutExpired: ``_timeout`` elapsed; the process was killed.
         """
         if reserved := [k for k in flags if k.startswith("_")]:
             raise TypeError(f"unknown molt option(s): {', '.join(reserved)}")
@@ -284,17 +346,24 @@ class Command:
             argv += _flag(key, value)
         argv += [_arg(a) for a in args]
 
+        proc_opts = _Proc(cwd=_cwd, env=_environment(_env), timeout=_timeout)
         if _tty:
             if (_in, _out, _err) != (None, None, None):
                 raise ValueError("_tty is mutually exclusive with _in, _out and _err")
-            returncode = subprocess.run(argv, check=False).returncode
+            returncode = subprocess.run(
+                argv,
+                cwd=proc_opts.cwd,
+                env=proc_opts.env,
+                timeout=proc_opts.timeout,
+                check=False,
+            ).returncode
             result = Result(tuple(argv), returncode, "", "", captured=False)
         else:
             with ExitStack() as stack:
                 stdin, data = _plan_stdin(_in, stack)
                 out = _plan_sink(_out, append=_append, stack=stack, err=False)
                 err = _plan_sink(_err, append=_append, stack=stack, err=True)
-                result = _run(argv, stdin, data, out, err)
+                result = _run(argv, stdin, data, out, err, proc_opts)
         if _check and not result.ok:
             raise subprocess.CalledProcessError(result.returncode, argv, result.stdout, result.stderr)
         return result

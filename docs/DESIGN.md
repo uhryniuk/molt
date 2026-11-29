@@ -143,7 +143,9 @@ or unevaluated state on `Result`.
 
 ### I4 Exit codes are data
 A non-zero exit does not raise by default; check `.ok` / `.returncode` /
-`bool(result)`. `_check=True` opts into `CalledProcessError`.
+`bool(result)`. `_check=True` opts into `CalledProcessError`. A `_timeout`
+is not an exit code: the process is killed and `subprocess.TimeoutExpired`
+is raised.
 
 ### I5 I/O defaults
 stdin is `/dev/null` unless `_in=` (str | bytes | Result) is given. stdout and
@@ -158,6 +160,10 @@ process; in-memory files get the output written afterwards), or a **callable
 that receives each line as it arrives** (newline stripped). `_err=molt.STDOUT`
 merges stderr into stdout. Redirected streams are not captured (`""` in the
 Result, `Result.captured` is False for stdout). `_tty` excludes all of these.
+
+Process options, per call: `_cwd=` (working directory for this process only),
+`_env=` (merged over the current environment; a `None` value removes a
+variable), `_timeout=` (seconds; see I4).
 
 ### I6 Arguments
 Argv is always `path, *bound, *flags, *positionals`, so flags follow bound
@@ -265,6 +271,10 @@ molt follows the layout and tooling of
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-28: `_cwd`, `_env`, `_timeout` (I4, I5; T014, T018).** `_env` merges
+  (sh replaces, which surprises people); `None` removes a variable, so no
+  separate "replace" flag is needed. A timeout raises: it's molt killing the
+  process, not the program reporting a status.
 - **2026-11-28: Operator table decided (I11; spike T010).** Command operators
   run (except `[]`, `.attr`, `@`, which bind); Result operators feed or write.
   `and`/`or` are `&&`/`||` for free, so `&`/`^` stay unused. `a() | b >> f` is
