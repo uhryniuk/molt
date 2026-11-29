@@ -46,6 +46,7 @@ always installed, but it resolves them at import time.
 | `m.make @ "build"` | binds a working directory |
 | `m.make() and m.make.install()` | the shell's `&&` (`or` is `\|\|`) |
 | `for line in m.tail["-f", "app.log"]` | streams lines; `break` kills the process |
+| `with m.spawn(m.kubectl.port_forward["svc/api", "8080:80"]):` | runs in the background; killed (with its children) when the block exits |
 | `m["python3.12"]`, `m.cmd("python3.12")` | names that aren't identifiers |
 | `m.rm(*m.glob("build/**/*.o"))` | globs are explicit (no shell expands `*`), sorted, and fail on no match |
 | `m.require("docker", "kubectl>=1.28")` | fail fast, listing every missing or outdated tool |
