@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -83,6 +84,32 @@ class Result:
             quiet=True,
         )
 
+    def save(self, path: str | os.PathLike[str], *, append: bool = False) -> Result:
+        """Write the captured stdout (exact bytes) to a file; returns this Result.
+
+        ``result > path`` and ``result >> path`` are shorthand for this.
+
+        Raises:
+            TypeError: stdout wasn't captured (it was redirected with ``_out`` or ``_tty``).
+        """
+        if not self.captured:
+            raise TypeError(f"nothing to save: {self.command}'s stdout was redirected, not captured")
+        with open(path, "ab" if append else "wb") as f:
+            f.write(self.stdout_bytes)
+        return self
+
+    def __gt__(self, path: str | os.PathLike[str]) -> Result:
+        """``result > "f"``: same as ``result.save(path)``."""
+        if not isinstance(path, (str, os.PathLike)):  # pyright: ignore[reportUnnecessaryIsInstance]
+            return NotImplemented
+        return self.save(path)
+
+    def __rshift__(self, path: str | os.PathLike[str]) -> Result:
+        """``result >> "f"``: same as ``result.save(path, append=True)``."""
+        if not isinstance(path, (str, os.PathLike)):  # pyright: ignore[reportUnnecessaryIsInstance]
+            return NotImplemented
+        return self.save(path, append=True)
+
     def __or__(self, other: Command) -> Result:
         """Pipe: run ``other`` with this result's stdout as its stdin (I7)."""
         from molt.command import Command  # circular import
@@ -94,7 +121,8 @@ class Result:
             return other(_in=self)
         if isinstance(other, Result):
             raise TypeError(
-                f"right side of | already ran; bind args with brackets instead: ... | molt.{other.command}[...]",
+                f"right side of | already ran without input. Bind args with brackets (... | molt.{other.command}[...])"
+                " and parenthesize redirections ((a() | b) >> 'file').",
             )
         return NotImplemented
 

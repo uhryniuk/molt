@@ -51,7 +51,9 @@ keep it coherent (see I11):
 
 ### The table
 
-Decided by the operator spike (T010). Rows marked † are not implemented yet.
+Decided by the operator spike (T010). Rows marked † are not implemented yet;
+every other row is pinned by `tests/functional/test_operators.py` (behaviour)
+and `tests/unit/test_typing.py` (types).
 
 | Expression | Meaning | Explicit spelling | Returns |
 |---|---|---|---|
