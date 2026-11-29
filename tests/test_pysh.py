@@ -52,3 +52,20 @@ def test_parse_with_jc():
     pytest.importorskip("jc")
     rows = pysh.echo("127.0.0.1 localhost").parse("hosts")
     assert rows[0]["ip"] == "127.0.0.1"
+
+
+def test_stdin_defaults_to_devnull():
+    # would block forever if stdin were inherited from a terminal
+    r = pysh.cat()
+    assert r.ok and r.stdout == ""
+
+
+def test_tty_inherits_and_captures_nothing(capfd):
+    r = pysh.echo("hi", _tty=True)
+    assert r.ok and r.stdout == ""
+    assert capfd.readouterr().out == "hi\n"
+
+
+def test_tty_and_in_exclusive():
+    with pytest.raises(ValueError):
+        pysh.cat(_in="x", _tty=True)

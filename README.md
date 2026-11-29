@@ -11,7 +11,8 @@ pysh.__builtin__.cd("/tmp") # in-process builtins (cd, pwd, export, env, which)
 
 # pipes: commands run eagerly; bind args with [] on the right of |
 pysh.ls() | pysh.grep["py"] | pysh.wc["-l"]
-pysh.cat(_in="text")        # stdin from str/bytes/Result
+pysh.cat(_in="text")        # stdin from str/bytes/Result (default: /dev/null)
+pysh.vim("notes.md", _tty=True)  # interactive: attach to the terminal, no capture
 
 # structured output
 pysh.gh("api", "user").json()

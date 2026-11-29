@@ -46,8 +46,20 @@ class Command:
         return Command(self.name, self.path, self.bound + tuple(_arg(a) for a in args))
 
     def __call__(
-        self, *args: object, _in: Stdin = None, _check: bool = False, **flags: object
+        self,
+        *args: object,
+        _in: Stdin = None,
+        _tty: bool = False,
+        _check: bool = False,
+        **flags: object,
     ) -> Result:
+        """Run the command.
+
+        _in:    stdin data (str/bytes/Result). Default: /dev/null.
+        _tty:   attach to the terminal (stdin/stdout/stderr inherited, nothing
+                captured) for interactive programs like vim, top, less.
+        _check: raise CalledProcessError on non-zero exit.
+        """
         argv = [self.path, *self.bound]
         for key, value in flags.items():
             argv += _flag(key, value)
@@ -58,8 +70,21 @@ class Command:
         if isinstance(_in, bytes):
             _in = _in.decode()
 
-        proc = subprocess.run(argv, input=_in, capture_output=True, text=True, check=False)
-        result = Result(tuple(argv), proc.returncode, proc.stdout, proc.stderr)
+        if _tty:
+            if _in is not None:
+                raise ValueError("_in and _tty are mutually exclusive")
+            proc = subprocess.run(argv, check=False)
+            result = Result(tuple(argv), proc.returncode, "", "")
+        else:
+            proc = subprocess.run(
+                argv,
+                input=_in,
+                stdin=subprocess.DEVNULL if _in is None else None,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            result = Result(tuple(argv), proc.returncode, proc.stdout, proc.stderr)
         if _check and not result.ok:
             raise subprocess.CalledProcessError(proc.returncode, argv, proc.stdout, proc.stderr)
         return result
