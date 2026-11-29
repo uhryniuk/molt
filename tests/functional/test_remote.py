@@ -178,3 +178,77 @@ def test_group_over_real_quoting():
     result = m.hosts("web1", "deploy@web2").printf("%s\\n", *ARGS)
     assert result.ok
     assert all(r.lines() == ARGS for r in result.values())
+
+
+# put / get (T040) ---------------------------------------------------------------
+
+PAYLOAD = bytes(range(256)) * 64
+
+
+@pytest.mark.parametrize("target", ["web1", "docker://api"])
+def test_put_and_get_files_byte_exact(target, tmp_path):
+    src = tmp_path / "app.bin"
+    src.write_bytes(PAYLOAD)
+    there = tmp_path / "remote" / "deep"
+    web = m.host(target)
+
+    web.put(src, f"{there}/")  # trailing slash keeps the name; parents created
+    assert (there / "app.bin").read_bytes() == PAYLOAD
+    web.put(src, str(there / "run.sh"), mode="755")
+    assert (there / "run.sh").stat().st_mode & 0o777 == 0o755
+
+    back = tmp_path / "back"
+    web.get(str(there / "app.bin"), f"{back}/")
+    assert (back / "app.bin").read_bytes() == PAYLOAD
+    web.get(str(there / "app.bin"), back / "renamed.bin")
+    assert (back / "renamed.bin").read_bytes() == PAYLOAD
+
+
+def test_put_and_get_directories(tmp_path):
+    src = tmp_path / "site"
+    (src / "css").mkdir(parents=True)
+    (src / "index.html").write_text("<h1>hi</h1>")
+    (src / "css" / "a.css").write_text("a{}")
+    web = m.host("web1")
+    web.put(src, str(tmp_path / "remote" / "site"))
+    assert (tmp_path / "remote" / "site" / "css" / "a.css").read_text() == "a{}"
+    web.get(str(tmp_path / "remote" / "site"), tmp_path / "copy", recursive=True)
+    assert (tmp_path / "copy" / "index.html").read_text() == "<h1>hi</h1>"
+
+
+def test_transfer_works_inside_a_remote_scope(tmp_path):
+    src = tmp_path / "f.txt"
+    src.write_text("x")
+    with m.remote("web1"):  # the local tar/cat side must stay local
+        m.host("web2").put(tmp_path, str(tmp_path / "out"))
+    assert (tmp_path / "out" / "f.txt").read_text() == "x"
+
+
+def test_group_put_and_templated_get(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "conf").write_text("v=1")
+    fleet = m.hosts("web1", "web2")
+    result = fleet.put(tmp_path / "conf", str(tmp_path / "srv" / "conf"))
+    assert list(result) == ["web1", "web2"]
+    fleet.get(str(tmp_path / "srv" / "conf"))  # default "{host}/"
+    assert (tmp_path / "web1" / "conf").read_text() == "v=1"
+    assert (tmp_path / "web2" / "conf").read_text() == "v=1"
+    with pytest.raises(m.GroupError, match="failed on 2 of 2 hosts"):
+        fleet.get(str(tmp_path / "missing"), "{host}-copy/")
+
+
+def test_transfers_are_visible_to_fakes_and_dry_run(tmp_path, capsys):
+    src = tmp_path / "f.txt"
+    src.write_text("content")
+    with fake() as sh:
+        sh.on("sh", "-c")
+        m.host("web1").put(src, "/srv/f.txt")
+    [call] = sh.calls
+    assert (call.host, call.stdin, call.args[-1]) == ("web1", "content", "/srv/f.txt")
+    with m.options(dry_run=True):
+        m.host("web1").get("/var/log/app.log", f"{tmp_path}/logs/")
+        m.host("web1").get("/srv/site", tmp_path / "site", recursive=True)
+    err = capsys.readouterr().err
+    assert f"[dry-run] [web1] cat /var/log/app.log > {tmp_path / 'logs' / 'app.log'}" in err
+    assert not (tmp_path / "logs").exists()  # nothing created locally either
+    assert not (tmp_path / "site").exists()

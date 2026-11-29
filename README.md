@@ -114,6 +114,7 @@ with m.remote("deploy@web1"):                # ssh; also "docker://api", "kubect
     m.systemctl.restart("api")
 
 web = m.host("web1")                         # or a handle: web.df("-h")
+web.put("dist/app.tar.gz", "/srv/releases/")  # files or directories, any transport
 fleet = m.hosts("web1", "web2", "web3")      # every host at once
 print(fleet.uptime())                        # web1 | 10:02 up 3 days ...
 ```

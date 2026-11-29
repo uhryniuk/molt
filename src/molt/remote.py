@@ -17,9 +17,14 @@ Arguments still never meet a shell unquoted (I2, I14): shell transports (ssh)
 
 from __future__ import annotations
 
+import contextvars
+import os
 import shlex
-from collections.abc import Iterator, Mapping
+import subprocess
+from collections.abc import Callable, Iterator, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Protocol, runtime_checkable
 from urllib.parse import parse_qs, urlsplit
 
@@ -157,6 +162,45 @@ def remote(target: object, *, port: int | None = None, identity: str | None = No
     return options(remote=transport(target, port=port, identity=identity))
 
 
+# --- file transfer (T040) ---------------------------------------------------------
+# Built from molt commands, so every transport, fake, dry run and trace sees them.
+
+_PUT = 'mkdir -p "$(dirname "$1")" && cat > "$1"'
+_PUT_MODE = _PUT + ' && chmod "$2" "$1"'
+_UNTAR = 'mkdir -p "$1" && tar -C "$1" -xf -'
+
+
+def _on(target: Transport, name: str) -> Command:
+    return Command(name, name, (), (("_remote", target),))
+
+
+def _here(name: str) -> Command:
+    return Command(name, name, (), (("_remote", None),))  # local, even inside m.remote()
+
+
+def _put(target: Transport, local: str | os.PathLike[str], remote: str, mode: str | None) -> Result:
+    src = Path(local)
+    if src.is_dir():
+        return (_here("tar")["-C", src, "-cf", "-", "."] | _on(target, "sh")["-c", _UNTAR, "sh", remote])(_check=True)
+    dest = remote + src.name if remote.endswith("/") else remote
+    extra = (mode,) if mode is not None else ()
+    return _on(target, "sh")("-c", _PUT_MODE if mode else _PUT, "sh", dest, *extra, _in=src, _check=True)
+
+
+def _get(target: Transport, remote: str, local: str | os.PathLike[str], *, recursive: bool) -> Result:
+    dest = Path(local)
+    dry = bool(current().get("_dry_run"))  # a dry run must not touch the local disk either
+    if recursive:
+        if not dry:
+            dest.mkdir(parents=True, exist_ok=True)
+        return (_on(target, "tar")["-C", remote, "-cf", "-", "."] | _here("tar")["-C", dest, "-xf", "-"])(_check=True)
+    if os.fspath(local).endswith(os.sep) or dest.is_dir():
+        dest = dest / Path(remote).name
+    if not dry:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+    return _on(target, "cat")(remote, _out=dest, _check=True)
+
+
 @dataclass(frozen=True, slots=True)
 class Host:
     """A handle on a remote target: ``web.df("-h")`` runs ``df -h`` there.
@@ -168,8 +212,23 @@ class Host:
     _transport: Transport
     _scopes: list[Scope] = field(default_factory=list[Scope], compare=False)
 
+    def put(self, local: str | os.PathLike[str], remote: str, *, mode: str | None = None) -> Result:
+        """Copy a local file (or directory) to the target; ``remote`` ending in ``/`` keeps the name.
+
+        Streams over the transport itself (``cat``/``tar``), so it works for ssh,
+        docker, podman and kubectl alike and is byte-exact.
+        """
+        return _put(self._transport, local, remote, mode)
+
+    def get(self, remote: str, local: str | os.PathLike[str] = ".", *, recursive: bool = False) -> Result:
+        """Copy a file (or with ``recursive=True``, a directory) from the target."""
+        return _get(self._transport, remote, local, recursive=recursive)
+
     def __getattr__(self, name: str) -> Command:
-        """A command on the target, e.g. ``web.systemctl.restart("api")``."""
+        """A command on the target, e.g. ``web.systemctl.restart("api")``.
+
+        ``put`` and ``get`` are methods; use ``web["put"]`` for a program of that name.
+        """
         if name.startswith("_"):
             raise AttributeError(name)
         return self[name.replace("_", "-")]
@@ -303,8 +362,30 @@ class Group:
     _hosts: tuple[Transport, ...]
     _jobs: int = 10
 
+    def put(self, local: str | os.PathLike[str], remote: str, *, mode: str | None = None) -> GroupResult:
+        """``Host.put`` on every host concurrently; raises ``GroupError`` if any failed."""
+        return self._each(lambda t: _put(t, local, remote, mode))
+
+    def get(self, remote: str, local: str = "{host}/", *, recursive: bool = False) -> GroupResult:
+        """``Host.get`` from every host; ``{host}`` in ``local`` keeps the copies apart."""
+        return self._each(lambda t: _get(t, remote, local.format(host=t.label), recursive=recursive))
+
+    def _each(self, action: Callable[[Transport], Result]) -> GroupResult:
+        with ThreadPoolExecutor(max_workers=self._jobs) as pool:
+            futures = {t.label: pool.submit(contextvars.copy_context().run, action, t) for t in self._hosts}
+        results: dict[str, Result] = {}
+        for label, future in futures.items():
+            try:
+                results[label] = future.result()
+            except subprocess.CalledProcessError as e:
+                results[label] = Result(tuple(e.cmd), e.returncode, e.stdout or "", e.stderr or "")
+        grouped = GroupResult(results)
+        if not grouped.ok:
+            raise GroupError(grouped)
+        return grouped
+
     def __getattr__(self, name: str) -> GroupCommand:
-        """A command on every host."""
+        """A command on every host (``put``/``get`` are methods; use ``group["put"]``)."""
         if name.startswith("_"):
             raise AttributeError(name)
         return self[name.replace("_", "-")]

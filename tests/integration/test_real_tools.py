@@ -120,3 +120,14 @@ def test_ssh_transport(sshd):
     assert web.sh("-c", "exit 5").returncode == 5
     with molt.remote(sshd):
         assert (molt.printf["b\\na\\n"] | molt.sort)().lines() == ["a", "b"]
+
+
+def test_put_get_over_real_transports(sshd, container, tmp_path):
+    payload = bytes(range(256)) * 100
+    src = tmp_path / "blob.bin"
+    src.write_bytes(payload)
+    for target in (molt.host(sshd), molt.host(f"docker://{container}")):
+        target.put(src, "/tmp/molt-it/blob.bin", mode="600")
+        assert target.stat("-c", "%a %s", "/tmp/molt-it/blob.bin").stdout.strip() == f"600 {len(payload)}"
+        target.get("/tmp/molt-it/blob.bin", tmp_path / "back.bin")
+        assert (tmp_path / "back.bin").read_bytes() == payload
