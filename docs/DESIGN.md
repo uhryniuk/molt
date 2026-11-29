@@ -168,6 +168,11 @@ redirects) is printed to stderr as `[dry-run] ...`, and the Result is empty and
 successful. A missing program resolves to its bare name so it can still be
 previewed.
 
+Trace: with `_trace` in effect (per call, `options(trace=True)` or
+`MOLT_TRACE=1`), each finished command prints `+ <line>  (0.42s, exit 0)` to
+stderr, using the same renderer as dry run; failures and timeouts are traced
+before they raise. Every command is also logged at DEBUG to the `molt` logger.
+
 Process options, per call: `_cwd=` (working directory for this process only),
 `_env=` (merged over the current environment; a `None` value removes a
 variable), `_timeout=` (seconds; see I4).
@@ -219,7 +224,7 @@ each one has an explicit, non-operator spelling with identical behaviour (§2).
 ### I12 Scoped defaults
 Option precedence, highest first: a per-call `_option` > options baked into the
 Command (`molt.bake(cmd, _opt=...)`, `cmd @ dir`) > the innermost
-`molt.options(...)` scope > `MOLT_DRY_RUN` in the environment (dry run only).
+`molt.options(...)` scope > `MOLT_DRY_RUN` / `MOLT_TRACE` in the environment.
 `_env` layers **merge** rather than replace.
 `molt.options` is context-local (`contextvars`: threads and asyncio tasks are
 isolated). `molt.cd`, `molt.export` and `molt.options` all share one shape:
@@ -362,6 +367,9 @@ Guaranteed by invariant I13 and checked by `tests/functional/test_parity.py`.
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-29: Trace mode (T030).** Printed *after* each command, so it can show
+  duration and exit status. It shares `_render()` with dry run. The stdlib
+  `logging` hook is free when unused (it checks `isEnabledFor` first).
 - **2026-11-29: House style is `import molt as m`.** It keeps resolution lazy
   (I1), so `hasattr(m, "docker")` checks and fakes work. `from molt import git`
   works too, but resolves at import time and so fails on machines without the

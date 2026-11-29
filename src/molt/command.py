@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextvars
 import io
+import logging
 import os
 import queue
 import shlex
@@ -14,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass, replace
@@ -243,8 +245,8 @@ def _shown(value: object) -> str:
     return shlex.quote(name) if isinstance(name, str) else f"<{type(value).__name__}>"
 
 
-def _dry_run(stages: list[_Stage], o: Mapping[str, object]) -> Result:
-    """Print what would run, shell-style, to stderr; run nothing (I5)."""
+def _render(stages: list[_Stage], o: Mapping[str, object]) -> str:
+    """The shell-equivalent line for a job: cwd, env, pipes and redirects (dry run, trace)."""
     words: list[str] = []
     for stage in stages:
         unset = [f"-u {k}" for k, v in stage.proc.overrides if v is None]  # env's options come first
@@ -268,8 +270,18 @@ def _dry_run(stages: list[_Stage], o: Mapping[str, object]) -> Result:
         line += f" 2{'>>' if o.get('_append') else '>'} {_shown(err)}"
     if (cwd := stages[-1].proc.cwd) is not None:
         line = f"cd {_shown(cwd)} && {line}"
-    print(f"[dry-run] {line}", file=sys.stderr, flush=True)
-    return Result(stages[-1].argv, 0, "", "", captured=out is None and not o.get("_tty"))
+    return line
+
+
+_log = logging.getLogger("molt")
+
+
+def _trace(line: str, o: Mapping[str, object], started: float, outcome: str) -> None:
+    """Report a finished command: always to the "molt" logger, to stderr when tracing."""
+    message = f"+ {line}  ({time.monotonic() - started:.2f}s, {outcome})"
+    _log.debug(message)
+    if o.get("_trace"):
+        print(message, file=sys.stderr, flush=True)
 
 
 def _stdin_preview(source: str | bytes | Result) -> bytes:
@@ -281,7 +293,24 @@ def _stdin_preview(source: str | bytes | Result) -> bytes:
 def _execute(stages: list[_Stage], o: Mapping[str, object], on_start: OnStart | None = None) -> Result:
     """Run one or more stages connected by OS pipes; the single execution path (I2)."""
     if o.get("_dry_run"):
-        return _dry_run(stages, o)
+        print(f"[dry-run] {_render(stages, o)}", file=sys.stderr, flush=True)
+        return Result(stages[-1].argv, 0, "", "", captured=o.get("_out") is None and not o.get("_tty"))
+    if not (o.get("_trace") or _log.isEnabledFor(logging.DEBUG)):
+        return _run_job(stages, o, on_start)
+    started = time.monotonic()
+    try:
+        result = _run_job(stages, o, on_start)
+    except subprocess.CalledProcessError as e:
+        _trace(_render(stages, o), o, started, f"exit {e.returncode}")
+        raise
+    except subprocess.TimeoutExpired:
+        _trace(_render(stages, o), o, started, "timed out")
+        raise
+    _trace(_render(stages, o), o, started, f"exit {result.returncode}")
+    return result
+
+
+def _run_job(stages: list[_Stage], o: Mapping[str, object], on_start: OnStart | None) -> Result:
     timeout = cast("float | None", o.get("_timeout"))
     last = stages[-1]
     backend = _backend
@@ -495,6 +524,7 @@ class Command:
         _tty: bool | None = None,
         _check: bool | None = None,
         _dry_run: bool | None = None,
+        _trace: bool | None = None,
         **flags: object,
     ) -> Result:
         """Run the command to completion.
@@ -523,6 +553,8 @@ class Command:
             _dry_run: Print the command (shell-style, to stderr) instead of running
                 it, returning an empty successful Result. ``MOLT_DRY_RUN=1`` turns
                 this on for a whole script; ``_dry_run=False`` still runs one call.
+            _trace: After it runs, print ``+ <command>  (0.42s, exit 0)`` to stderr,
+                like ``set -x``; ``MOLT_TRACE=1`` does this for a whole script.
             **flags: Keyword flags. Names starting with ``_`` are reserved for molt.
 
         Returns:
@@ -547,6 +579,7 @@ class Command:
             "_tty": _tty,
             "_check": _check,
             "_dry_run": _dry_run,
+            "_trace": _trace,
         }
         return self._run(args, flags, {k: v for k, v in given.items() if v is not None})
 
@@ -644,6 +677,7 @@ class Pipeline:
         _timeout: float | None = None,
         _check: bool | None = None,
         _dry_run: bool | None = None,
+        _trace: bool | None = None,
     ) -> Result:
         """Run every stage to completion.
 
@@ -661,6 +695,7 @@ class Pipeline:
             "_timeout": _timeout,
             "_check": _check,
             "_dry_run": _dry_run,
+            "_trace": _trace,
         }
         return self._run((), {}, {k: v for k, v in given.items() if v is not None})
 

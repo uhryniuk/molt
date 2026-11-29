@@ -14,7 +14,7 @@ from types import MappingProxyType, TracebackType
 from typing import Self, cast
 
 OPTION_NAMES = frozenset(
-    {"_in", "_out", "_err", "_append", "_cwd", "_env", "_timeout", "_tty", "_check", "_dry_run"},
+    {"_in", "_out", "_err", "_append", "_cwd", "_env", "_timeout", "_tty", "_check", "_dry_run", "_trace"},
 )
 
 _EMPTY: Mapping[str, object] = MappingProxyType({})
@@ -49,13 +49,19 @@ def freeze_env(env: object) -> tuple[tuple[str, str | None], ...]:
 def current() -> Mapping[str, object]:
     """The options in effect for this context (thread / asyncio task).
 
-    ``MOLT_DRY_RUN=1`` in the environment is the lowest layer of all, so a whole
-    script can be dry-run without touching its code.
+    ``MOLT_DRY_RUN=1`` / ``MOLT_TRACE=1`` in the environment are the lowest layer
+    of all, so a whole script can be dry-run or traced without touching its code.
     """
     scope = _SCOPE.get()
-    if "_dry_run" not in scope and os.environ.get("MOLT_DRY_RUN", "").lower() not in ("", "0", "false", "no"):
-        return MappingProxyType({**scope, "_dry_run": True})
-    return scope
+    from_env = {opt: True for var, opt in _ENV_SWITCHES.items() if opt not in scope and _truthy(os.environ.get(var))}
+    return MappingProxyType({**scope, **from_env}) if from_env else scope
+
+
+_ENV_SWITCHES = {"MOLT_DRY_RUN": "_dry_run", "MOLT_TRACE": "_trace"}
+
+
+def _truthy(value: str | None) -> bool:
+    return (value or "").lower() not in ("", "0", "false", "no")
 
 
 class Scope:
@@ -83,6 +89,7 @@ def options(
     env: Mapping[str, str | None] | None = None,
     timeout: float | None = None,
     dry_run: bool | None = None,
+    trace: bool | None = None,
 ) -> Scope:
     """Set default process options for the current context.
 
@@ -101,6 +108,15 @@ def options(
         timeout: Seconds before commands are killed.
         dry_run: Print commands instead of running them (``MOLT_DRY_RUN=1`` does
             this for a whole script).
+        trace: Print each command with its duration and exit status after it runs,
+            like ``set -x`` (``MOLT_TRACE=1`` does this for a whole script).
     """
-    layer = {"_check": check, "_cwd": cwd, "_env": env, "_timeout": timeout, "_dry_run": dry_run}
+    layer = {
+        "_check": check,
+        "_cwd": cwd,
+        "_env": env,
+        "_timeout": timeout,
+        "_dry_run": dry_run,
+        "_trace": trace,
+    }
     return Scope({k: v for k, v in layer.items() if v is not None})
