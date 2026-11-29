@@ -33,8 +33,6 @@ jobs:
           ref: ${{ github.ref_name }}
           persist-credentials: true  # semantic-release pushes the version commit and tag
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
-        with:
-          python-version-file: .python-version
       - name: git identity
         run: |
           git config user.name "github-actions[bot]"

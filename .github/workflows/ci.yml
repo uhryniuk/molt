@@ -23,7 +23,6 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
-          python-version-file: .python-version
           enable-cache: true
       - run: uv sync --locked
       - name: ruff format
@@ -45,7 +44,6 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
-          python-version-file: .python-version
           enable-cache: true
       - run: uv sync --locked
       - run: make test
@@ -59,7 +57,6 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
-          python-version-file: .python-version
           enable-cache: true
       - uses: helm/kind-action@ef37e7f390d99f746eb8b610417061a60e82a6cc # v1
         with:
