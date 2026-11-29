@@ -376,6 +376,11 @@ Guaranteed by invariant I13 and checked by `tests/functional/test_parity.py`.
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-29: `m.parallel()` (T036).** Built on `spawn` (each item is a Job),
+  so cancellation can kill running work. Scoped options reach worker threads
+  via `contextvars.copy_context`. With `_check` it fails fast: the first failure
+  kills the running jobs, skips the queue and is raised. Host groups (T039)
+  will reuse this.
 - **2026-11-29: `molt.spawn()` instead of `_bg=True` (T035).** A flag that changes
   the return type needs triplicated overloads of `__call__` to type precisely;
   `spawn(cmd)` is the explicit spelling and reads well in a `with`. `&` stays

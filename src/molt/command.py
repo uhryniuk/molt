@@ -19,7 +19,8 @@ import sys
 import threading
 import time
 import weakref
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -981,6 +982,64 @@ def spawn(target: Command | Pipeline, *args: object, **flags: object) -> Job:
         # the port-forward is gone here, even if curl raised
     """
     return Job(target, args, flags)
+
+
+def parallel(targets: Iterable[Command | Pipeline], *, jobs: int = 8, **options: object) -> list[Result]:
+    """Run many commands concurrently, at most ``jobs`` at a time; Results in input order.
+
+    Like ``xargs -P`` or GNU parallel, in one line. ``_`` options apply to every
+    command. With ``_check`` (per call or scoped), the first failure kills the
+    running commands, skips the rest and raises; otherwise every Result is
+    returned, failed or not.
+
+    Example:
+        pages = m.parallel((m.curl["-fsS", url] for url in urls), jobs=4, _retry=2)
+
+    Raises:
+        subprocess.CalledProcessError: With ``_check``, from the first failure.
+        ValueError: ``jobs`` is less than 1.
+    """
+    if jobs < 1:
+        raise ValueError("jobs must be at least 1")
+    items = list(targets)
+    if unknown := sorted({k for k in options if k.startswith("_")} - OPTION_NAMES):
+        raise TypeError(f"unknown molt option(s): {', '.join(unknown)}")
+    check = options.get("_check", current().get("_check"))
+    results: list[Result | None] = [None] * len(items)
+    running: dict[int, Job] = {}
+    lock = threading.Lock()
+    failed = threading.Event()
+    first_failure: list[Result] = []
+    context = contextvars.copy_context()
+
+    def run(index: int) -> None:
+        if failed.is_set():
+            return
+        job = context.copy().run(spawn, items[index], **{**options, "_check": False})
+        with lock:
+            running[index] = job
+        try:
+            result = job.wait()
+        finally:
+            with lock:
+                running.pop(index, None)
+        results[index] = result
+        if check and not result.ok:
+            with lock:
+                if failed.is_set():  # another failure got there first, or we were killed
+                    return
+                failed.set()
+                first_failure.append(result)
+                stragglers = list(running.values())
+            for other in stragglers:
+                other.kill(grace=1.0)
+
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        for future in [pool.submit(run, i) for i in range(len(items))]:
+            future.result()  # surface errors such as a missing cwd
+    if first_failure:
+        _checked(first_failure[0], {"_check": True})
+    return [cast("Result", r) for r in results]
 
 
 _DONE: Final = object()

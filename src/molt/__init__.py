@@ -22,7 +22,20 @@ from molt import _builtins as __builtin__
 from molt._helpers import MissingToolError, NoMatchError, glob, require
 from molt._options import options
 from molt._secrets import Secret, secret
-from molt.command import STDOUT, Command, CommandNotFoundError, Job, Pipeline, Retry, bake, pipe, resolve, spawn, stream
+from molt.command import (
+    STDOUT,
+    Command,
+    CommandNotFoundError,
+    Job,
+    Pipeline,
+    Retry,
+    bake,
+    parallel,
+    pipe,
+    resolve,
+    spawn,
+    stream,
+)
 from molt.result import Result
 
 __version__: str = _version("python-molt")
@@ -42,6 +55,7 @@ __all__ = [
     "cmd",
     "glob",
     "options",
+    "parallel",
     "pipe",
     "require",
     "secret",

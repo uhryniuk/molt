@@ -22,6 +22,7 @@ from molt.command import Job as Job
 from molt.command import Pipeline as Pipeline
 from molt.command import Retry as Retry
 from molt.command import bake as bake
+from molt.command import parallel as parallel
 from molt.command import pipe as pipe
 from molt.command import spawn as spawn
 from molt.command import stream as stream
@@ -44,6 +45,7 @@ __all__ = [
     "cmd",
     "glob",
     "options",
+    "parallel",
     "pipe",
     "require",
     "secret",
