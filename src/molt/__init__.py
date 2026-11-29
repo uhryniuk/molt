@@ -1,29 +1,32 @@
 """molt: every executable on $PATH, importable as a Python attribute.
 
-    import molt
-    molt.ls("-la")                # runs `ls -la`, returns a Result
-    molt.cd("/tmp")                # cd/export are in-process builtins
-    molt.__builtin__.pwd()         # all builtins live here
-    molt["python3.12"]("-V")       # any name, even non-identifiers
+import molt
+molt.ls("-la")                # runs `ls -la`, returns a Result
+molt.cd("/tmp")                # cd/export are in-process builtins
+molt.__builtin__.pwd()         # all builtins live here
+molt["python3.12"]("-V")       # any name, even non-identifiers
 """
 
 from __future__ import annotations
 
 import sys
-from importlib.metadata import version as _version
 from collections.abc import Callable
+from importlib.metadata import version as _version
 from types import ModuleType
 
 from molt import _builtins as __builtin__
-from molt.command import Command, CommandNotFound, resolve
+from molt.command import Command, CommandNotFoundError, resolve
 from molt.result import Result
 
 __version__: str = _version("python-molt")
-__all__ = ["Command", "CommandNotFound", "Result", "__builtin__"]
+__all__ = ["Command", "CommandNotFoundError", "Result", "__builtin__"]
 
 
 def __getattr__(name: str) -> Command | Callable[..., object]:
-    # PEP 562: called only for names not found on the module normally.
+    """Resolve ``molt.<name>`` to a builtin or an executable on $PATH (I1, I8).
+
+    PEP 562: only called for names not found on the module normally.
+    """
     if name.startswith("__"):
         raise AttributeError(name)
     if name in __builtin__.SHADOWED:
@@ -32,6 +35,7 @@ def __getattr__(name: str) -> Command | Callable[..., object]:
 
 
 def __dir__() -> list[str]:
+    """Module attributes plus every executable on $PATH, for tab completion."""
     return sorted(set(globals()) | set(__builtin__.path_executables()))
 
 

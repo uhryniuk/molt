@@ -100,7 +100,7 @@ unknown ID.
 `molt.<name>` looks up `$PATH` via `shutil.which` **at access time** (no cache,
 so `PATH` changes take effect immediately). If `name` isn't found, `name` with
 `_` → `-` is tried. `molt["name"]` looks up the exact name only. A miss raises
-`CommandNotFound` (an `AttributeError`, so `hasattr` works). Dunder names never
+`CommandNotFoundError` (an `AttributeError`, so `hasattr` works). Dunder names never
 resolve to commands.
 
 ### I2 No shell, ever
@@ -218,12 +218,17 @@ molt follows the layout and tooling of
    this file and the decision log, and carry a `Design-Change: I<n>` footer.
    Commits use conventional-commit types (which semantic-release reads) with
    the ticket as scope: `feat(T014): per-call _cwd/_env`.
-6. **Gate**: `make check` (from T003; until then `uv run pytest && uv run mypy src tests`).
+6. **Gate**: `make check` runs exactly what CI runs (`.github/workflows/ci.yml`): ruff
+   format/lint, mypy and pyright strict, and pytest on Linux and macOS, plus a job
+   without jc. Every change lands through a PR with green CI.
 
 ## 8. Decision log
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-28: `CommandNotFound` → `CommandNotFoundError` (I1).** PEP 8 / ruff N818;
+  pre-release, so no alias.
+- **2026-11-28: Every change lands via PR; CI is presubmit (PRs) and post-submit (main).**
 - **2026-11-28: Operators are the primary interface; new invariant I11.**
   The user prefers operator-driven APIs. I11 keeps every operator either
   "run" or "bind", with an explicit equivalent.

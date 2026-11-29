@@ -4,10 +4,10 @@ import ast
 import re
 from pathlib import Path
 
+import pytest
+
 import molt
 from molt import _builtins
-
-import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 DESIGN = ROOT / "docs" / "DESIGN.md"
@@ -22,7 +22,7 @@ def design_invariants() -> set[str]:
 def cited_invariants() -> dict[str, set[str]]:
     """Map invariant ID -> test names citing it, via pytest.mark.invariant / inv(...)."""
     cited: dict[str, set[str]] = {}
-    for path in TESTS.glob("test_*.py"):
+    for path in TESTS.rglob("test_*.py"):
         for node in ast.walk(ast.parse(path.read_text())):
             if not isinstance(node, ast.FunctionDef):
                 continue
@@ -68,9 +68,6 @@ def stub_public_names() -> set[str]:
 
 def runtime_public_names() -> set[str]:
     return {n for n in molt.__all__ if not n.startswith("__")} | set(_builtins.SHADOWED)
-
-
-
 
 
 @pytest.mark.invariant("I10")

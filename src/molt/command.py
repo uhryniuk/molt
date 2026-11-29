@@ -1,21 +1,30 @@
+"""Commands: resolving names on $PATH, binding arguments, and running programs.
+
+This is the only module that starts processes (see DESIGN.md, I2/I5/I6).
+"""
+
 from __future__ import annotations
 
 import os
 import shutil
 import subprocess
 from dataclasses import dataclass
+from typing import cast
 
 from molt.result import Result
 
 Stdin = str | bytes | Result | None
 
 
-class CommandNotFound(AttributeError):
+class CommandNotFoundError(AttributeError):
     """Raised when a name does not resolve to an executable on $PATH."""
 
 
 def _flag(key: str, value: object) -> list[str]:
-    """n=5 -> ["-n", "5"];  color="auto" -> ["--color=auto"];  all=True -> ["--all"]."""
+    """Map one keyword argument to argv flags (I6).
+
+    ``n=5 -> ["-n", "5"]``, ``color="auto" -> ["--color=auto"]``, ``all=True -> ["--all"]``.
+    """
     if value is False or value is None:
         return []
     if len(key) == 1:
@@ -25,16 +34,19 @@ def _flag(key: str, value: object) -> list[str]:
 
 
 def _arg(a: object) -> str:
-    return os.fspath(a) if isinstance(a, os.PathLike) else str(a)
+    if isinstance(a, os.PathLike):
+        return os.fsdecode(cast("os.PathLike[str] | os.PathLike[bytes]", a))
+    return str(a)
 
 
 @dataclass(frozen=True, slots=True)
 class Command:
     """An executable on $PATH, optionally with pre-bound arguments.
 
-    molt.ls("-la")           # run now
-    molt.grep["py"]          # bind args, don't run (use on the right of |)
-    molt.ls() | molt.grep["py"]
+    Example:
+        molt.ls("-la")               # run now, returns a Result
+        molt.grep["py"]              # bind args without running (I3)
+        molt.ls() | molt.grep["py"]  # pipe (I7)
     """
 
     name: str
@@ -42,9 +54,9 @@ class Command:
     bound: tuple[str, ...] = ()
 
     def __getitem__(self, args: object) -> Command:
-        if not isinstance(args, tuple):
-            args = (args,)
-        return Command(self.name, self.path, self.bound + tuple(_arg(a) for a in args))
+        """Bind arguments, returning a new inert Command. Nothing runs."""
+        items = cast("tuple[object, ...]", args) if isinstance(args, tuple) else (args,)
+        return Command(self.name, self.path, self.bound + tuple(_arg(a) for a in items))
 
     def __call__(
         self,
@@ -54,12 +66,25 @@ class Command:
         _check: bool = False,
         **flags: object,
     ) -> Result:
-        """Run the command.
+        """Run the command to completion.
 
-        _in:    stdin data (str/bytes/Result). Default: /dev/null.
-        _tty:   attach to the terminal (stdin/stdout/stderr inherited, nothing
-                captured) for interactive programs like vim, top, less.
-        _check: raise CalledProcessError on non-zero exit.
+        Argv is ``path, *bound, *flags, *args``; keyword arguments become flags (I6).
+
+        Args:
+            *args: Positional arguments, converted with ``str``/``os.fspath``.
+            _in: Data for stdin. Defaults to /dev/null.
+            _tty: Inherit stdin/stdout/stderr and capture nothing, for
+                interactive programs like vim, top or less.
+            _check: Raise ``CalledProcessError`` on a non-zero exit.
+            **flags: Keyword flags. Names starting with ``_`` are reserved for molt.
+
+        Returns:
+            The finished process as a ``Result``.
+
+        Raises:
+            TypeError: An unknown ``_`` option was passed.
+            ValueError: ``_in`` and ``_tty`` were both given.
+            subprocess.CalledProcessError: ``_check`` was set and the exit code was non-zero.
         """
         if reserved := [k for k in flags if k.startswith("_")]:
             raise TypeError(f"unknown molt option(s): {', '.join(reserved)}")
@@ -89,22 +114,27 @@ class Command:
             )
             result = Result(tuple(argv), proc.returncode, proc.stdout, proc.stderr)
         if _check and not result.ok:
-            raise subprocess.CalledProcessError(
-                result.returncode, argv, result.stdout, result.stderr
-            )
+            raise subprocess.CalledProcessError(result.returncode, argv, result.stdout, result.stderr)
         return result
 
     def __repr__(self) -> str:
+        """Show the name, bound args and resolved path."""
         bound = "".join(f" {a}" for a in self.bound)
         return f"<molt.Command {self.name}{bound} -> {self.path}>"
 
 
 def resolve(name: str, *, exact: bool = False) -> Command:
-    # Python identifiers can't contain '-', so try `foo_bar` then `foo-bar`
-    # (unless exact, as with molt["name"]).
+    """Find ``name`` on $PATH (I1).
+
+    Python identifiers can't contain ``-``, so unless ``exact`` is set, ``foo_bar``
+    falls back to ``foo-bar``.
+
+    Raises:
+        CommandNotFoundError: No matching executable is on $PATH.
+    """
     candidates = (name,) if exact else (name, name.replace("_", "-"))
     for candidate in candidates:
         path = shutil.which(candidate)
         if path:
             return Command(candidate, path)
-    raise CommandNotFound(f"no executable named {name!r} on $PATH")
+    raise CommandNotFoundError(f"no executable named {name!r} on $PATH")

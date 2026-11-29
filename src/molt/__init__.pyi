@@ -5,12 +5,14 @@
 # a module, even when the stub declares __getitem__.
 
 from molt import _builtins as __builtin__
-from molt._builtins import cd as cd, export as export
-from molt.command import Command as Command, CommandNotFound as CommandNotFound
+from molt._builtins import cd as cd
+from molt._builtins import export as export
+from molt.command import Command as Command
+from molt.command import CommandNotFoundError as CommandNotFoundError
 from molt.result import Result as Result
 
 __version__: str
-__all__ = ["Command", "CommandNotFound", "Result", "__builtin__"]
+__all__ = ["Command", "CommandNotFoundError", "Result", "__builtin__"]
 
 def __getattr__(name: str) -> Command: ...
 def __dir__() -> list[str]: ...
