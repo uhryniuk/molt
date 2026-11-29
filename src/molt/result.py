@@ -38,6 +38,8 @@ class Result:
     returncode: int
     stdout: str
     stderr: str
+    captured: bool = True
+    """False when stdout went elsewhere (``_out``, ``_tty``), so ``stdout`` is empty."""
 
     @property
     def ok(self) -> bool:
@@ -87,6 +89,8 @@ class Result:
 
         # Annotated as Command for type checkers; still check at runtime for untyped callers.
         if isinstance(other, Command):  # pyright: ignore[reportUnnecessaryIsInstance]
+            if not self.captured:
+                raise TypeError(f"nothing to pipe: {self.command}'s stdout was redirected, not captured")
             return other(_in=self)
         if isinstance(other, Result):
             raise TypeError(

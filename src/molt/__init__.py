@@ -15,11 +15,11 @@ from importlib.metadata import version as _version
 from types import ModuleType
 
 from molt import _builtins as __builtin__
-from molt.command import Command, CommandNotFoundError, resolve
+from molt.command import STDOUT, Command, CommandNotFoundError, resolve
 from molt.result import Result
 
 __version__: str = _version("python-molt")
-__all__ = ["Command", "CommandNotFoundError", "Result", "__builtin__", "cmd"]
+__all__ = ["STDOUT", "Command", "CommandNotFoundError", "Result", "__builtin__", "cmd"]
 
 
 def cmd(name: str) -> Command:

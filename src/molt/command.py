@@ -5,15 +5,36 @@ This is the only module that starts processes (see DESIGN.md, I2/I5/I6).
 
 from __future__ import annotations
 
+import io
 import os
 import shutil
 import subprocess
+import threading
+from collections.abc import Callable
+from contextlib import ExitStack, suppress
 from dataclasses import dataclass
-from typing import cast
+from typing import IO, Any, Final, cast
 
 from molt.result import Result, decode, encode
 
-Stdin = str | bytes | Result | None
+
+class _Stdout:
+    """Sentinel for ``_err=molt.STDOUT``: merge stderr into stdout (``2>&1``)."""
+
+    def __repr__(self) -> str:
+        return "molt.STDOUT"
+
+
+STDOUT: Final = _Stdout()
+
+LineCallback = Callable[[str], object]
+"""Called once per output line, without the trailing newline."""
+
+Stdin = str | bytes | Result | os.PathLike[str] | IO[Any] | None
+"""``_in``: str/bytes/Result are *data*; a path or file object is *read from*."""
+
+Sink = str | os.PathLike[str] | IO[Any] | LineCallback | _Stdout | None
+"""``_out``/``_err``: None captures; a str/path is a file; a file object; a line callback."""
 
 
 class CommandNotFoundError(AttributeError):
@@ -33,19 +54,154 @@ def _flag(key: str, value: object) -> list[str]:
     return [opt] if value is True else [f"{opt}={value}"]
 
 
-def _stdin_bytes(data: Stdin) -> bytes | None:
-    """Normalize ``_in`` to bytes; text is encoded losslessly (I5)."""
-    if isinstance(data, Result):
-        return data.stdout_bytes
-    if isinstance(data, str):
-        return encode(data)
-    return data
-
-
 def _arg(a: object) -> str:
     if isinstance(a, os.PathLike):
         return os.fsdecode(cast("os.PathLike[str] | os.PathLike[bytes]", a))
     return str(a)
+
+
+# --- I/O plumbing -----------------------------------------------------------------
+
+
+@dataclass(slots=True)
+class _Stream:
+    """How one output stream (stdout or stderr) is wired up."""
+
+    target: int | IO[Any]  # what subprocess gets: PIPE, STDOUT or a real file
+    callback: LineCallback | None = None  # stream lines here as they arrive
+    writeback: IO[Any] | None = None  # file object without a fileno: write captured output after
+    captured: bool = False  # output ends up in the Result
+
+
+def _has_fileno(f: IO[Any]) -> bool:
+    try:
+        f.fileno()
+    except OSError, AttributeError, io.UnsupportedOperation:
+        return False
+    return True
+
+
+def _plan_sink(sink: Sink, *, append: bool, stack: ExitStack, err: bool) -> _Stream:
+    if sink is None:
+        return _Stream(subprocess.PIPE, captured=True)
+    if isinstance(sink, _Stdout):
+        if not err:
+            raise ValueError("molt.STDOUT is only valid for _err")
+        return _Stream(subprocess.STDOUT)
+    if isinstance(sink, (str, os.PathLike)):
+        mode = "ab" if append else "wb"
+        return _Stream(stack.enter_context(open(sink, mode)))  # pyright: ignore[reportUnknownArgumentType]
+    if callable(sink):
+        return _Stream(subprocess.PIPE, callback=sink)
+    if _has_fileno(sink):
+        sink.flush()  # anything Python already buffered must come first
+        return _Stream(sink)
+    return _Stream(subprocess.PIPE, writeback=sink)
+
+
+def _plan_stdin(source: Stdin, stack: ExitStack) -> tuple[int | IO[Any], bytes | None]:
+    """Return (stdin for subprocess, bytes to feed it)."""
+    if source is None:
+        return subprocess.DEVNULL, None
+    if isinstance(source, Result):
+        return subprocess.PIPE, source.stdout_bytes
+    if isinstance(source, str):
+        return subprocess.PIPE, encode(source)
+    if isinstance(source, bytes):
+        return subprocess.PIPE, source
+    if isinstance(source, os.PathLike):
+        return stack.enter_context(open(source, "rb")), None
+    if _has_fileno(source):
+        return source, None
+    data: object = source.read()
+    return subprocess.PIPE, encode(data) if isinstance(data, str) else cast("bytes", data)
+
+
+def _write_back(f: IO[Any], data: bytes) -> None:
+    if isinstance(f, io.TextIOBase):
+        f.write(decode(data))
+    else:
+        f.write(data)
+
+
+def _run(argv: list[str], stdin: int | IO[Any], data: bytes | None, out: _Stream, err: _Stream) -> Result:
+    if out.callback is None and err.callback is None:
+        proc = subprocess.run(
+            argv,
+            stdin=None if data is not None else stdin,
+            input=data,
+            stdout=out.target,
+            stderr=err.target,
+            check=False,
+        )
+        returncode, out_bytes, err_bytes = proc.returncode, proc.stdout or b"", proc.stderr or b""
+    else:
+        returncode, out_bytes, err_bytes = _run_streaming(argv, stdin, data, out, err)
+
+    for stream, raw in ((out, out_bytes), (err, err_bytes)):
+        if stream.writeback is not None:
+            _write_back(stream.writeback, raw)
+    return Result(
+        tuple(argv),
+        returncode,
+        decode(out_bytes) if out.captured else "",
+        decode(err_bytes) if err.captured else "",
+        captured=out.captured,
+    )
+
+
+def _run_streaming(
+    argv: list[str],
+    stdin: int | IO[Any],
+    data: bytes | None,
+    out: _Stream,
+    err: _Stream,
+) -> tuple[int, bytes, bytes]:
+    """Popen with a thread per pipe, so callbacks see lines as they arrive."""
+    proc = subprocess.Popen(argv, stdin=stdin, stdout=out.target, stderr=err.target)
+    collected: dict[str, bytes] = {}
+    failures: list[BaseException] = []
+
+    def pump(name: str, pipe: IO[bytes], stream: _Stream) -> None:
+        chunks: list[bytes] = []
+        try:
+            for line in pipe:
+                if stream.callback is not None:
+                    stream.callback(decode(line).removesuffix("\n"))
+                else:
+                    chunks.append(line)
+        except BaseException as e:  # surface callback errors in the caller's thread
+            failures.append(e)
+            proc.kill()
+        finally:
+            pipe.close()
+        collected[name] = b"".join(chunks)
+
+    def feed(pipe: IO[bytes], payload: bytes) -> None:
+        # If the process stops reading early, its exit status tells the story.
+        with suppress(BrokenPipeError):
+            pipe.write(payload)
+        with suppress(BrokenPipeError):
+            pipe.close()
+
+    threads = [
+        threading.Thread(target=pump, args=(name, pipe, stream), daemon=True)
+        for name, pipe, stream in (("out", proc.stdout, out), ("err", proc.stderr, err))
+        if pipe is not None
+    ]
+    if proc.stdin is not None:
+        threads.append(threading.Thread(target=feed, args=(proc.stdin, data or b""), daemon=True))
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    returncode = proc.wait()
+    if failures:
+        raise failures[0]
+    return returncode, collected.get("out", b""), collected.get("err", b"")
+
+
+# --- Command ----------------------------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,6 +242,9 @@ class Command:
         self,
         *args: object,
         _in: Stdin = None,
+        _out: Sink = None,
+        _err: Sink = None,
+        _append: bool = False,
         _tty: bool = False,
         _check: bool = False,
         **flags: object,
@@ -96,7 +255,14 @@ class Command:
 
         Args:
             *args: Positional arguments, converted with ``str``/``os.fspath``.
-            _in: Data for stdin (str, bytes or a Result). Defaults to /dev/null.
+            _in: stdin. str, bytes or a Result is *data*; a path or file object is
+                *read from*. Defaults to /dev/null.
+            _out: Where stdout goes. None (default) captures it into the Result; a
+                str/path writes a file; a file object is written to; a callable is
+                called with each line as it arrives. Anything but None leaves
+                ``Result.stdout`` empty.
+            _err: Like ``_out`` for stderr; ``molt.STDOUT`` merges it into stdout.
+            _append: Append to ``_out``/``_err`` files instead of truncating them.
             _tty: Inherit stdin/stdout/stderr and capture nothing, for
                 interactive programs like vim, top or less.
             _check: Raise ``CalledProcessError`` on a non-zero exit.
@@ -107,7 +273,7 @@ class Command:
 
         Raises:
             TypeError: An unknown ``_`` option was passed.
-            ValueError: ``_in`` and ``_tty`` were both given.
+            ValueError: ``_tty`` was combined with ``_in``/``_out``/``_err``.
             subprocess.CalledProcessError: ``_check`` was set and the exit code was non-zero.
         """
         if reserved := [k for k in flags if k.startswith("_")]:
@@ -118,20 +284,16 @@ class Command:
         argv += [_arg(a) for a in args]
 
         if _tty:
-            if _in is not None:
-                raise ValueError("_in and _tty are mutually exclusive")
+            if (_in, _out, _err) != (None, None, None):
+                raise ValueError("_tty is mutually exclusive with _in, _out and _err")
             returncode = subprocess.run(argv, check=False).returncode
-            result = Result(tuple(argv), returncode, "", "")
+            result = Result(tuple(argv), returncode, "", "", captured=False)
         else:
-            data = _stdin_bytes(_in)
-            proc = subprocess.run(
-                argv,
-                input=data,
-                stdin=subprocess.DEVNULL if data is None else None,
-                capture_output=True,
-                check=False,
-            )
-            result = Result(tuple(argv), proc.returncode, decode(proc.stdout), decode(proc.stderr))
+            with ExitStack() as stack:
+                stdin, data = _plan_stdin(_in, stack)
+                out = _plan_sink(_out, append=_append, stack=stack, err=False)
+                err = _plan_sink(_err, append=_append, stack=stack, err=True)
+                result = _run(argv, stdin, data, out, err)
         if _check and not result.ok:
             raise subprocess.CalledProcessError(result.returncode, argv, result.stdout, result.stderr)
         return result
