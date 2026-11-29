@@ -1,0 +1,92 @@
+{
+ "items": [
+  {
+   "metadata": {
+    "namespace": "kube-system",
+    "name": "coredns-1"
+   },
+   "status": {
+    "phase": "Running",
+    "containerStatuses": [
+     {
+      "name": "main",
+      "ready": true,
+      "restartCount": 0,
+      "state": {
+       "running": {}
+      }
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "kube-system",
+    "name": "etcd-0"
+   },
+   "status": {
+    "phase": "Running",
+    "containerStatuses": [
+     {
+      "name": "main",
+      "ready": true,
+      "restartCount": 0,
+      "state": {
+       "running": {}
+      }
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "default",
+    "name": "migrate-x"
+   },
+   "status": {
+    "phase": "Succeeded",
+    "containerStatuses": [
+     {
+      "name": "main",
+      "ready": false,
+      "restartCount": 0,
+      "state": {
+       "running": {}
+      }
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "default",
+    "name": "api-7f9"
+   },
+   "status": {
+    "phase": "Running",
+    "containerStatuses": [
+     {
+      "name": "main",
+      "ready": false,
+      "restartCount": 7,
+      "state": {
+       "waiting": {
+        "reason": "CrashLoopBackOff"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "default",
+    "name": "worker-2"
+   },
+   "status": {
+    "phase": "Pending",
+    "containerStatuses": []
+   }
+  }
+ ]
+}

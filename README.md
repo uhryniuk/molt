@@ -94,6 +94,8 @@ python -m examples.count_py src          # find | wc -l, iterating lines
 python -m examples.git_summary .         # subcommands, @, and/or
 python -m examples.grep_logs app.log     # <, pipelines, >, streaming
 python -m examples.backup src backups/   # options(check=True), cd, _env
+python -m examples.docker_smoke          # build (streamed), inspect JSON, run, always clean up
+python -m examples.k8s_health            # bake --context, kubectl JSON, logs fetched in threads
 ```
 
 ## Development
