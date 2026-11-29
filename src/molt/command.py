@@ -201,8 +201,12 @@ def _stage(argv: list[str], o: Mapping[str, object]) -> _Stage:
         # sudo resets the environment, so _env must travel inside it: sudo -- env K=V cmd
         unset = [w for k, v in overrides if v is None for w in ("-u", k)]
         env = ["env", *unset, *(f"{k}={v}" for k, v in overrides if v is not None)] if overrides else []
-        argv = [*_sudo_words(sudo, tty=bool(o.get("_tty"))), *env, *argv]
+        prefix = [*_sudo_words(sudo, tty=bool(o.get("_tty"))), *env]
+        view: tuple[str, ...] | None = (*prefix, Path(argv[0]).name, *argv[1:])  # shown by name
+        argv = [*prefix, *argv]
         overrides = ()
+    else:
+        view = None
     if (target := o.get("_remote")) is not None:
         from molt.remote import transport
 
@@ -218,6 +222,7 @@ def _stage(argv: list[str], o: Mapping[str, object]) -> _Stage:
             env=_environment(dict(overrides)) if overrides else None,
             overrides=overrides,
         ),
+        view,
     )
 
 

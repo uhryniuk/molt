@@ -67,3 +67,9 @@ def test_dry_run_shows_sudo(capsys):
     with m.options(dry_run=True):
         m.apt_get.install("-y", "nginx", _sudo=True)
     assert capsys.readouterr().err == "[dry-run] sudo -n -- apt-get install -y nginx\n"
+
+
+def test_resolved_programs_are_shown_by_name(capsys):
+    with m.options(dry_run=True):
+        m.sh("-c", "true", _sudo=True)  # sh resolves to an absolute path here
+    assert capsys.readouterr().err == "[dry-run] sudo -n -- sh -c true\n"
