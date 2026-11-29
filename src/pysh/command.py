@@ -61,6 +61,8 @@ class Command:
                 captured) for interactive programs like vim, top, less.
         _check: raise CalledProcessError on non-zero exit.
         """
+        if reserved := [k for k in flags if k.startswith("_")]:
+            raise TypeError(f"unknown pysh option(s): {', '.join(reserved)}")
         argv = [self.path, *self.bound]
         for key, value in flags.items():
             argv += _flag(key, value)
