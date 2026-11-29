@@ -35,8 +35,8 @@ molt.ps("aux").parse()                       # structured rows via jc (optional)
   covers that).
 - **Async, bytes-typed output, Windows.**
 - **Re-implementing coreutils in Python** (bitfield/script, dax builtins).
-- **Implicit laziness.** Streaming, if it lands (T019), is an explicit,
-  separate API.
+- **Implicit laziness.** Calling runs. The only deferred things are inert
+  bindings (`cmd[...]`, `cmd.sub`, `cmd @ dir`, `cmd | cmd`), which run when called.
 
 ## 2. Operators
 
@@ -72,11 +72,15 @@ and `tests/unit/test_typing.py` (types).
 | `"x" in result` | substring of stdout | `"x" in result.stdout` | `bool` |
 | `bool(result)` | exit status 0? | `result.ok` | `bool` |
 | `str(result)` | stdout | `result.stdout` | `str` |
+| `cmd \| cmd`, `pipeline \| cmd` | bind a streaming Pipeline (inert) | `molt.pipe(a, b)` | `Pipeline` |
+| `pipeline()`, and `>`, `>>`, `<`, `data \|` on it | run all stages concurrently | as for a Command | `Result` |
+| `for line in cmd` / `pipeline` | run, yielding lines as they arrive | `molt.stream(cmd)` | `str` items |
 | `a() and b()` / `a() or b()` | shell `&&` / `\|\|`: plain Python short-circuit on `bool(result)`; no overload | n/a | `Result` |
 | `cmd @ "dir"` | bind working directory (inert) | `molt.bake(cmd, _cwd="dir")` | `Command` |
 
-**Rule of thumb:** on a `Command`, `[]`, `.attr` and `@` *bind*; every other
-operator *runs it*. On a `Result`, operators never re-run anything; they feed it
+**Rule of thumb:** on a `Command`, `[]`, `.attr`, `@` and `| cmd` *bind*; every
+other operator *runs it*. A `Pipeline` is a bound value too, with the same
+running operators. On a `Result`, operators never re-run anything; they feed it
 onward (`|`) or write it out (`>`, `>>`).
 
 ### Rejected
@@ -89,8 +93,6 @@ onward (`|`) or write it out (`>`, `>>`).
   bytes, returncode or parsed output. Dataclass equality is kept.
 - **Env operators (`cmd % {...}`, `cmd + {...}`).** Unreadable; use
   `molt.bake(cmd, _env=...)` (T016) or `_env=` (T014).
-- **`Command | Command`.** Reserved for a lazy streaming pipeline, if T019
-  goes ahead. Until then it's a `TypeError` that says so and suggests `a() | b`.
 
 ### Hazards, and how they're handled
 
@@ -175,7 +177,14 @@ are never passed to the program.
 
 ### I7 Pipes
 `Result | Command` runs the command with the left side's stdout as stdin
-and returns a new `Result`. `Result | Result` raises `TypeError` explaining to
+and returns a new `Result` (buffered: the left side already finished).
+`Command | Command` binds an inert `Pipeline`; calling it starts **every stage
+concurrently, connected by OS pipes** (so `yes | head` terminates). Its Result
+carries the last stage's args, stdout and exit status (bash's default, not
+pipefail) and every stage's stderr in order. `_in` feeds the first stage, `_out`
+takes the last stage's stdout, `_err` every stage's stderr. `for line in cmd`
+(or a pipeline), aka `molt.stream(cmd)`, yields stdout lines as they arrive;
+leaving the loop early kills the process(es). `Result | Result` raises `TypeError` explaining to
 use `cmd[...]`, because the right side already ran without input. Piping a
 Result whose stdout wasn't captured (`_out`, `_tty`) raises `TypeError`.
 
@@ -198,7 +207,8 @@ known gap covered by `molt.cmd()`. `tests/unit/test_typing.py` pins the types
 with `assert_type`, checked by both mypy and pyright.
 
 ### I11 Operators are sugar
-Every operator either runs now (→ `Result`) or binds (→ inert `Command`), and
+Every operator either runs now (→ `Result`, or lines when iterating) or binds
+(→ an inert `Command` or `Pipeline`), and
 each one has an explicit, non-operator spelling with identical behaviour (§2).
 
 ### I12 Scoped defaults
@@ -217,15 +227,17 @@ thread-safe alternative.
 src/molt/
   __init__.py   module __getattr__/__dir__, _MoltModule (for molt[...]), exports
   __init__.pyi  type stub: the public API as type checkers see it
-  command.py    Command (bind, call, flags, operators), bake(), resolve(); the only place processes start
+  command.py    Command, Pipeline, pipe(), stream(), bake(), resolve(); the only place processes start
   result.py     Result (text, ok, lines, json, parse, save, operators)
   _options.py   options() scopes, precedence merge (I12)
   _builtins.py  cd, pwd, export, env, which, path_executables, SHADOWED
 ```
 
-The flow is `molt.x` → `resolve()` → `Command` → `__call__` → `subprocess` →
-`Result`. All process execution goes through `command.py`. There is no second
-code path.
+The flow is `molt.x` → `resolve()` → `Command` (or a `Pipeline` of them) →
+`_execute()` → `subprocess` → `Result`. A single command is a one-stage job:
+plain `subprocess.run` when nothing streams, otherwise the Popen engine (one
+thread per pipe read). All process execution goes through `_execute()` in
+`command.py`. There is no second code path.
 
 ## 5. Project conventions (based on armature)
 
@@ -282,6 +294,11 @@ molt follows the layout and tooling of
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-28: Streaming: `cmd | cmd` → Pipeline, `for line in cmd` (I7, I11; spike T019, T020).**
+  Go, because `yes | head` and `tail -f | grep` are real needs that callbacks
+  don't cover. A Pipeline is an inert binding like `cmd[...]`, so I3 and I11
+  hold without a third kind of value. Exit status follows bash's default (last
+  stage) rather than pipefail, so SIGPIPE'd producers don't fail the pipeline.
 - **2026-11-28: Scoped defaults, new invariant I12 (spike T015; T016, T017).**
   One shape for `cd`/`export`/`options`: apply when called, `with` undoes.
   `cd`/`export` stay real process changes (matching `contextlib.chdir`, and

@@ -5,16 +5,18 @@ This is the only module that starts processes (see DESIGN.md, I2/I5/I6).
 
 from __future__ import annotations
 
+import contextvars
 import io
 import os
+import queue
 import shutil
 import subprocess
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import IO, Any, Final, Never, NoReturn, cast
+from typing import IO, Any, Final, cast
 
 from molt._options import OPTION_NAMES, current, freeze_env, merge
 from molt.result import Result, decode, encode
@@ -128,11 +130,18 @@ def _write_back(f: IO[Any], data: bytes) -> None:
 
 @dataclass(frozen=True, slots=True)
 class _Proc:
-    """Process-level options shared by every execution path."""
+    """Per-process options."""
 
     cwd: str | os.PathLike[str] | None = None
     env: dict[str, str] | None = None  # the full environment, or None to inherit
-    timeout: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _Stage:
+    """One process of a job: a single command, or one link of a Pipeline."""
+
+    argv: tuple[str, ...]
+    proc: _Proc
 
 
 def _environment(overrides: Mapping[str, str | None] | None) -> dict[str, str] | None:
@@ -148,66 +157,121 @@ def _environment(overrides: Mapping[str, str | None] | None) -> dict[str, str] |
     return env
 
 
-def _run(
-    argv: list[str],
-    stdin: int | IO[Any],
-    data: bytes | None,
-    out: _Stream,
-    err: _Stream,
-    proc_opts: _Proc,
-) -> Result:
-    if out.callback is None and err.callback is None:
-        proc = subprocess.run(
-            argv,
-            stdin=None if data is not None else stdin,
-            input=data,
-            stdout=out.target,
-            stderr=err.target,
-            cwd=proc_opts.cwd,
-            env=proc_opts.env,
-            timeout=proc_opts.timeout,
-            check=False,
-        )
-        returncode, out_bytes, err_bytes = proc.returncode, proc.stdout or b"", proc.stderr or b""
-    else:
-        returncode, out_bytes, err_bytes = _run_streaming(argv, stdin, data, out, err, proc_opts)
-
-    for stream, raw in ((out, out_bytes), (err, err_bytes)):
-        if stream.writeback is not None:
-            _write_back(stream.writeback, raw)
-    return Result(
+def _stage(argv: list[str], o: Mapping[str, object]) -> _Stage:
+    return _Stage(
         tuple(argv),
-        returncode,
-        decode(out_bytes) if out.captured else "",
-        decode(err_bytes) if err.captured else "",
-        captured=out.captured,
+        _Proc(
+            cwd=cast("str | os.PathLike[str] | None", o.get("_cwd")),
+            env=_environment(cast("Mapping[str, str | None] | None", o.get("_env"))),
+        ),
     )
+
+
+OnStart = Callable[[list["subprocess.Popen[bytes]"]], object]
+
+
+def _execute(stages: list[_Stage], o: Mapping[str, object], on_start: OnStart | None = None) -> Result:
+    """Run one or more stages connected by OS pipes; the single execution path (I2)."""
+    timeout = cast("float | None", o.get("_timeout"))
+    last = stages[-1]
+    if o.get("_tty"):
+        if len(stages) > 1 or any(o.get(k) is not None for k in ("_in", "_out", "_err")):
+            raise ValueError("_tty is mutually exclusive with _in, _out, _err and pipelines")
+        returncode = subprocess.run(
+            last.argv,
+            cwd=last.proc.cwd,
+            env=last.proc.env,
+            timeout=timeout,
+            check=False,
+        ).returncode
+        result = Result(last.argv, returncode, "", "", captured=False)
+    else:
+        with ExitStack() as stack:
+            stdin, data = _plan_stdin(cast("Stdin", o.get("_in")), stack)
+            append = bool(o.get("_append"))
+            out = _plan_sink(cast("Sink", o.get("_out")), append=append, stack=stack, err=False)
+            err = _plan_sink(cast("Sink", o.get("_err")), append=append, stack=stack, err=True)
+            if len(stages) == 1 and out.callback is None and err.callback is None and on_start is None:
+                proc = subprocess.run(
+                    last.argv,
+                    stdin=None if data is not None else stdin,
+                    input=data,
+                    stdout=out.target,
+                    stderr=err.target,
+                    cwd=last.proc.cwd,
+                    env=last.proc.env,
+                    timeout=timeout,
+                    check=False,
+                )
+                returncode, out_bytes, err_bytes = proc.returncode, proc.stdout or b"", proc.stderr or b""
+            else:
+                returncode, out_bytes, err_bytes = _run_streaming(stages, stdin, data, out, err, timeout, on_start)
+            for stream, raw in ((out, out_bytes), (err, err_bytes)):
+                if stream.writeback is not None:
+                    _write_back(stream.writeback, raw)
+            result = Result(
+                last.argv,
+                returncode,
+                decode(out_bytes) if out.captured else "",
+                decode(err_bytes) if err.captured else "",
+                captured=out.captured,
+            )
+    if o.get("_check") and not result.ok:
+        raise subprocess.CalledProcessError(result.returncode, list(result.args), result.stdout, result.stderr)
+    return result
 
 
 def _run_streaming(
-    argv: list[str],
+    stages: list[_Stage],
     stdin: int | IO[Any],
     data: bytes | None,
     out: _Stream,
     err: _Stream,
-    proc_opts: _Proc,
+    timeout: float | None,
+    on_start: OnStart | None,
 ) -> tuple[int, bytes, bytes]:
-    """Popen with a thread per pipe, so callbacks see lines as they arrive."""
-    proc = subprocess.Popen(
-        argv,
-        stdin=stdin,
-        stdout=out.target,
-        stderr=err.target,
-        cwd=proc_opts.cwd,
-        env=proc_opts.env,
-    )
+    """Start every stage at once, wired by OS pipes, with a thread per pipe we read.
+
+    Exit status is the last stage's (bash's default, so ``yes | head`` succeeds);
+    stderr of all stages is concatenated in stage order.
+    """
+    procs: list[subprocess.Popen[bytes]] = []
+
+    def kill_all() -> None:
+        for p in procs:
+            if p.poll() is None:
+                p.kill()
+
+    try:
+        upstream: int | IO[Any] = stdin
+        for i, stage in enumerate(stages):
+            is_last = i == len(stages) - 1
+            proc = subprocess.Popen(
+                stage.argv,
+                stdin=upstream,
+                stdout=out.target if is_last else subprocess.PIPE,
+                stderr=err.target,
+                cwd=stage.proc.cwd,
+                env=stage.proc.env,
+            )
+            if i > 0:
+                # The next stage holds its own copy now; ours must close so SIGPIPE works.
+                cast("IO[bytes]", procs[-1].stdout).close()
+            procs.append(proc)
+            upstream = cast("IO[bytes]", proc.stdout) if not is_last else upstream
+    except BaseException:
+        kill_all()
+        raise
+    if on_start is not None:
+        on_start(procs)
+
     timed_out = threading.Event()
 
     def expire() -> None:
         timed_out.set()
-        proc.kill()
+        kill_all()
 
-    timer = threading.Timer(proc_opts.timeout, expire) if proc_opts.timeout is not None else None
+    timer = threading.Timer(timeout, expire) if timeout is not None else None
     collected: dict[str, bytes] = {}
     failures: list[BaseException] = []
 
@@ -221,7 +285,7 @@ def _run_streaming(
                     chunks.append(line)
         except BaseException as e:  # surface callback errors in the caller's thread
             failures.append(e)
-            proc.kill()
+            kill_all()
         finally:
             pipe.close()
         collected[name] = b"".join(chunks)
@@ -233,27 +297,30 @@ def _run_streaming(
         with suppress(BrokenPipeError):
             pipe.close()
 
+    readers: list[tuple[str, IO[bytes] | None, _Stream]] = [("out", procs[-1].stdout, out)]
+    readers += [(f"err{i}", p.stderr, err) for i, p in enumerate(procs)]
     threads = [
         threading.Thread(target=pump, args=(name, pipe, stream), daemon=True)
-        for name, pipe, stream in (("out", proc.stdout, out), ("err", proc.stderr, err))
+        for name, pipe, stream in readers
         if pipe is not None
     ]
-    if proc.stdin is not None:
-        threads.append(threading.Thread(target=feed, args=(proc.stdin, data or b""), daemon=True))
+    if procs[0].stdin is not None:
+        threads.append(threading.Thread(target=feed, args=(procs[0].stdin, data or b""), daemon=True))
     if timer is not None:
         timer.start()
     for t in threads:
         t.start()
     for t in threads:
         t.join()
-    returncode = proc.wait()
+    returncodes = [p.wait() for p in procs]
     if timer is not None:
         timer.cancel()
     if failures:
         raise failures[0]
     if timed_out.is_set():
-        raise subprocess.TimeoutExpired(argv, cast("float", proc_opts.timeout))
-    return returncode, collected.get("out", b""), collected.get("err", b"")
+        raise subprocess.TimeoutExpired(list(stages[-1].argv), cast("float", timeout))
+    err_bytes = b"".join(collected.get(f"err{i}", b"") for i in range(len(procs)))
+    return returncodes[-1], collected.get("out", b""), err_bytes
 
 
 # --- Command ----------------------------------------------------------------------
@@ -355,39 +422,23 @@ class Command:
             "_tty": _tty,
             "_check": _check,
         }
-        o = merge(current(), dict(self._opts), {k: v for k, v in given.items() if v is not None})
-        _in, _out, _err = cast("Stdin", o.get("_in")), cast("Sink", o.get("_out")), cast("Sink", o.get("_err"))
-        argv = [self._path, *self._bound]
-        for key, value in flags.items():
-            argv += _flag(key, value)
-        argv += [_arg(a) for a in args]
+        return self._run(args, flags, {k: v for k, v in given.items() if v is not None})
 
-        proc_opts = _Proc(
-            cwd=cast("str | os.PathLike[str] | None", o.get("_cwd")),
-            env=_environment(cast("Mapping[str, str | None] | None", o.get("_env"))),
-            timeout=cast("float | None", o.get("_timeout")),
-        )
-        if o.get("_tty"):
-            if (_in, _out, _err) != (None, None, None):
-                raise ValueError("_tty is mutually exclusive with _in, _out and _err")
-            returncode = subprocess.run(
-                argv,
-                cwd=proc_opts.cwd,
-                env=proc_opts.env,
-                timeout=proc_opts.timeout,
-                check=False,
-            ).returncode
-            result = Result(tuple(argv), returncode, "", "", captured=False)
-        else:
-            with ExitStack() as stack:
-                stdin, data = _plan_stdin(_in, stack)
-                append = bool(o.get("_append"))
-                out = _plan_sink(_out, append=append, stack=stack, err=False)
-                err = _plan_sink(_err, append=append, stack=stack, err=True)
-                result = _run(argv, stdin, data, out, err, proc_opts)
-        if o.get("_check") and not result.ok:
-            raise subprocess.CalledProcessError(result.returncode, argv, result.stdout, result.stderr)
-        return result
+    def _argv(self, args: tuple[object, ...] = (), flags: Mapping[str, object] | None = None) -> list[str]:
+        argv = [self._path, *self._bound]
+        for key, value in (flags or {}).items():
+            argv += _flag(key, value)
+        return argv + [_arg(a) for a in args]
+
+    def _run(
+        self,
+        args: tuple[object, ...],
+        flags: Mapping[str, object],
+        given: Mapping[str, object],
+        on_start: OnStart | None = None,
+    ) -> Result:
+        o = merge(current(), dict(self._opts), given)
+        return _execute([_stage(self._argv(args, flags), o)], o, on_start)
 
     # Operators (DESIGN.md §2): every operator except [], .attr and @ runs the command.
 
@@ -415,14 +466,15 @@ class Command:
             return NotImplemented
         return bake(self, _cwd=cwd)
 
-    def __or__(self, other: Never) -> NoReturn:
-        """``Command | Command`` is reserved for streaming pipelines (DESIGN.md §2).
+    def __or__(self, other: Command | Pipeline) -> Pipeline:
+        """``cmd | cmd``: bind a streaming Pipeline (inert). Same as ``molt.pipe(a, b)``."""
+        if not isinstance(other, (Command, Pipeline)):  # pyright: ignore[reportUnnecessaryIsInstance]
+            return NotImplemented
+        return pipe(self, other)
 
-        Typed as ``Never`` so type checkers reject it; at runtime it explains the fix.
-        """
-        raise TypeError(
-            "Command | Command is reserved for streaming pipelines; call the left side to pipe its output: a() | b",
-        )
+    def __iter__(self) -> Iterator[str]:
+        """``for line in cmd``: run, yielding stdout lines as they arrive. Same as ``molt.stream(cmd)``."""
+        return stream(self)
 
     def __ror__(self, data: str | bytes | os.PathLike[str]) -> Result:
         """``"text" | cmd`` / ``Path("f") | cmd``: run with data (or a file) as stdin. Same as ``cmd(_in=data)``."""
@@ -435,6 +487,164 @@ class Command:
         bound = "".join(f" {a}" for a in self._bound)
         opts = "".join(f" {k}={v!r}" for k, v in self._opts)
         return f"<molt.Command {self._name}{bound}{opts} -> {self._path}>"
+
+
+@dataclass(frozen=True, slots=True)
+class Pipeline:
+    """Commands connected by OS pipes, built with ``|`` and run when called.
+
+    Every stage runs concurrently (like a shell), so ``molt.yes | molt.head["-n", 3]``
+    terminates and nothing is buffered between stages. The Result has the last
+    stage's args, stdout and exit status (bash's default), and every stage's stderr.
+
+    Example:
+        count = molt.find[".", "-name", "*.py"] | molt.wc["-l"]
+        count()                      # Result
+        count > "count.txt"          # every Command operator works on a Pipeline
+        for line in molt.tail["-f", "log"] | molt.grep["ERROR"]: ...
+    """
+
+    _stages: tuple[Command, ...]
+
+    def __call__(
+        self,
+        *,
+        _in: Stdin = None,
+        _out: Sink = None,
+        _err: Sink = None,
+        _append: bool | None = None,
+        _cwd: str | os.PathLike[str] | None = None,
+        _env: Mapping[str, str | None] | None = None,
+        _timeout: float | None = None,
+        _check: bool | None = None,
+    ) -> Result:
+        """Run every stage to completion.
+
+        ``_in`` feeds the first stage, ``_out`` takes the last stage's stdout, ``_err``
+        takes every stage's stderr; ``_cwd``/``_env`` apply to every stage on top of
+        what each stage has baked (I12). See ``Command.__call__`` for each option.
+        """
+        given = {
+            "_in": _in,
+            "_out": _out,
+            "_err": _err,
+            "_append": _append,
+            "_cwd": _cwd,
+            "_env": _env,
+            "_timeout": _timeout,
+            "_check": _check,
+        }
+        return self._run((), {}, {k: v for k, v in given.items() if v is not None})
+
+    def _run(
+        self,
+        args: tuple[object, ...],
+        flags: Mapping[str, object],
+        given: Mapping[str, object],
+        on_start: OnStart | None = None,
+    ) -> Result:
+        del args, flags  # pipelines take no arguments; bind them on the stages
+        scope = current()
+        stages = [_stage(c._argv(), merge(scope, dict(c._opts), given)) for c in self._stages]
+        return _execute(stages, merge(scope, given), on_start)
+
+    def __or__(self, other: Command | Pipeline) -> Pipeline:
+        """``pipeline | cmd``: a longer Pipeline (inert)."""
+        if not isinstance(other, (Command, Pipeline)):  # pyright: ignore[reportUnnecessaryIsInstance]
+            return NotImplemented
+        return pipe(self, other)
+
+    def __ror__(self, data: str | bytes | os.PathLike[str]) -> Result:
+        """``"text" | pipeline``: run with data (or a file) as the first stage's stdin."""
+        if not isinstance(data, (str, bytes, os.PathLike)):  # pyright: ignore[reportUnnecessaryIsInstance]
+            return NotImplemented
+        return self(_in=data)
+
+    def __gt__(self, path: str | os.PathLike[str]) -> Result:
+        """``pipeline > "f"``: run, writing the last stage's stdout to a file."""
+        if not isinstance(path, (str, os.PathLike)):  # pyright: ignore[reportUnnecessaryIsInstance]
+            return NotImplemented
+        return self(_out=path)
+
+    def __rshift__(self, path: str | os.PathLike[str]) -> Result:
+        """``pipeline >> "f"``: run, appending the last stage's stdout to a file."""
+        if not isinstance(path, (str, os.PathLike)):  # pyright: ignore[reportUnnecessaryIsInstance]
+            return NotImplemented
+        return self(_out=path, _append=True)
+
+    def __lt__(self, path: str | os.PathLike[str]) -> Result:
+        """``pipeline < "f"``: run with the first stage's stdin read from a file."""
+        if not isinstance(path, (str, os.PathLike)):  # pyright: ignore[reportUnnecessaryIsInstance]
+            return NotImplemented
+        return self(_in=Path(path))
+
+    def __iter__(self) -> Iterator[str]:
+        """``for line in pipeline``: stream the last stage's stdout lines as they arrive."""
+        return stream(self)
+
+    def __repr__(self) -> str:
+        """Show the stages, shell-style."""
+        return "<molt.Pipeline " + " | ".join(" ".join((c._name, *c._bound)) for c in self._stages) + ">"
+
+
+def pipe(*parts: Command | Pipeline) -> Pipeline:
+    """Connect commands (or pipelines) with OS pipes; ``a | b`` is shorthand (I11).
+
+    Raises:
+        ValueError: Fewer than two stages.
+    """
+    stages = tuple(c for part in parts for c in (part._stages if isinstance(part, Pipeline) else (part,)))
+    if len(stages) < 2:
+        raise ValueError("a pipeline needs at least two commands")
+    return Pipeline(stages)
+
+
+_DONE: Final = object()
+
+
+def stream(target: Command | Pipeline, **options: object) -> Iterator[str]:
+    """Run ``target``, yielding stdout lines as they arrive (I7).
+
+    ``for line in cmd`` is shorthand. Leaving the loop early kills the process(es).
+    ``_`` options (``_in``, ``_cwd``, ``_check``, ...) work as for a call, except
+    ``_out``, which the stream owns. Scoped ``molt.options`` apply.
+
+    Example:
+        for line in molt.stream(molt.tail["-f", "app.log"]):
+            if "ready" in line:
+                break                # tail is killed here
+    """
+    if unknown := sorted(options.keys() - OPTION_NAMES):
+        raise TypeError(f"unknown molt option(s): {', '.join(unknown)}")
+    if "_out" in options or "_tty" in options:
+        raise TypeError("stream() owns stdout; _out and _tty can't be used")
+    lines: queue.SimpleQueue[object] = queue.SimpleQueue()
+    procs: list[subprocess.Popen[bytes]] = []
+    outcome: list[BaseException] = []
+
+    def work() -> None:
+        try:
+            target._run((), {}, {**options, "_out": lines.put}, on_start=procs.extend)
+        except BaseException as e:
+            outcome.append(e)
+        finally:
+            lines.put(_DONE)
+
+    thread = threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True)
+    thread.start()
+    finished = False
+    try:
+        while (item := lines.get()) is not _DONE:
+            yield cast("str", item)
+        finished = True
+    finally:
+        if not finished:
+            for p in procs:
+                if p.poll() is None:
+                    p.kill()
+        thread.join()
+    if outcome:
+        raise outcome[0]
 
 
 def bake(cmd: Command, *args: object, **kwargs: object) -> Command:
