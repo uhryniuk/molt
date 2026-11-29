@@ -14,7 +14,8 @@ inv = pytest.mark.invariant
 
 
 @inv("I10")
-def test_public_api_types() -> None:
+def test_public_api_types(tmp_path: object, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(str(tmp_path))  # the redirection rows write a file named "f"
     assert_type(molt.ls, molt.Command)
     assert_type(molt.cmd("ls"), molt.Command)
     assert_type(molt.git.status, molt.Command)
@@ -23,3 +24,11 @@ def test_public_api_types() -> None:
     assert_type(molt.echo("x") | molt.cat, molt.Result)
     assert_type(molt.echo("x").stdout_bytes, bytes)
     assert_type(molt.echo("x").lines(), list[str])
+    assert_type(molt.echo > "f", molt.Result)
+    assert_type(molt.echo >> "f", molt.Result)
+    assert_type(molt.sort < "f", molt.Result)
+    assert_type("data" | molt.cat, molt.Result)
+    assert_type(b"data" | molt.cat, molt.Result)
+    assert_type(molt.echo("x") > "f", molt.Result)
+    assert_type(molt.echo("x") >> "f", molt.Result)
+    assert_type(molt.echo("x") | molt.grep["x"] > "f", molt.Result)

@@ -13,6 +13,7 @@ import threading
 from collections.abc import Callable
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass
+from pathlib import Path
 from typing import IO, Any, Final, cast
 
 from molt.result import Result, decode, encode
@@ -297,6 +298,32 @@ class Command:
         if _check and not result.ok:
             raise subprocess.CalledProcessError(result.returncode, argv, result.stdout, result.stderr)
         return result
+
+    # Operators (DESIGN.md §2): every operator except [], .attr and @ runs the command.
+
+    def __gt__(self, path: str | os.PathLike[str]) -> Result:
+        """``cmd > "f"``: run, writing stdout to a file. Same as ``cmd(_out=path)``."""
+        if not isinstance(path, (str, os.PathLike)):  # pyright: ignore[reportUnnecessaryIsInstance]
+            return NotImplemented
+        return self(_out=path)
+
+    def __rshift__(self, path: str | os.PathLike[str]) -> Result:
+        """``cmd >> "f"``: run, appending stdout to a file. Same as ``cmd(_out=path, _append=True)``."""
+        if not isinstance(path, (str, os.PathLike)):  # pyright: ignore[reportUnnecessaryIsInstance]
+            return NotImplemented
+        return self(_out=path, _append=True)
+
+    def __lt__(self, path: str | os.PathLike[str]) -> Result:
+        """``cmd < "f"``: run with stdin read from a file (a str is a *path* here, as in a shell)."""
+        if not isinstance(path, (str, os.PathLike)):  # pyright: ignore[reportUnnecessaryIsInstance]
+            return NotImplemented
+        return self(_in=Path(path))
+
+    def __ror__(self, data: str | bytes | os.PathLike[str]) -> Result:
+        """``"text" | cmd`` / ``Path("f") | cmd``: run with data (or a file) as stdin. Same as ``cmd(_in=data)``."""
+        if not isinstance(data, (str, bytes, os.PathLike)):  # pyright: ignore[reportUnnecessaryIsInstance]
+            return NotImplemented
+        return self(_in=data)
 
     def __repr__(self) -> str:
         """Show the name, bound args and resolved path."""
