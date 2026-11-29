@@ -103,7 +103,6 @@ def sshd(tmp_path):
         (
             ("StrictHostKeyChecking", "no"),
             ("UserKnownHostsFile", "/dev/null"),
-            ("ControlPath", str(tmp_path / "cm-%C")),
             ("LogLevel", "ERROR"),
         ),
     )
