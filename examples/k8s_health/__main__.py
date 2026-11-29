@@ -2,7 +2,7 @@
 
     python -m examples.k8s_health [--context NAME] [--restarts N]
 
-Shows: binding global flags with molt.bake (kubectl --context=...), nested
+Shows: binding global flags with m.bake (kubectl --context=...), nested
 subcommands (kubectl.get.pods), JSON output, scoped timeouts, and fetching
 logs for several pods concurrently from threads.
 """
@@ -12,7 +12,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-import molt
+import molt as m
 
 
 def arg(argv: list[str], name: str, default: str | None = None) -> str | None:
@@ -39,12 +39,12 @@ def problems(pod: dict[str, Any], max_restarts: int) -> list[str]:
 def main(*argv: str) -> int:
     args = list(argv)
     context, max_restarts = arg(args, "--context"), int(arg(args, "--restarts", "3") or 3)
-    if not hasattr(molt, "kubectl"):
+    if not hasattr(m, "kubectl"):
         print("kubectl isn't installed", file=sys.stderr)
         return 2
-    kubectl = molt.bake(molt.kubectl, context=context) if context else molt.kubectl
+    kubectl = m.bake(m.kubectl, context=context) if context else m.kubectl
 
-    with molt.options(timeout=60):  # an unreachable API server shouldn't hang us
+    with m.options(timeout=60):  # an unreachable API server shouldn't hang us
         nodes = kubectl.get.nodes(o="json")  # kubectl get nodes -o json
         if not nodes:
             print(f"cluster unreachable: {nodes.stderr.strip()}", file=sys.stderr)
@@ -65,8 +65,8 @@ def main(*argv: str) -> int:
     for pod, why in unhealthy:
         print(f"  ! {pod['metadata']['namespace']}/{pod['metadata']['name']}: {', '.join(why)}")
 
-    def tail(pod: dict[str, Any]) -> molt.Result:
-        # Threads don't inherit molt.options scopes (they're context-local), so be explicit.
+    def tail(pod: dict[str, Any]) -> m.Result:
+        # Threads don't inherit m.options scopes (they're context-local), so be explicit.
         meta = pod["metadata"]
         return kubectl.logs(meta["name"], n=meta["namespace"], tail=5, all_containers=True, _timeout=30)
 

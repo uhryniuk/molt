@@ -362,6 +362,11 @@ Guaranteed by invariant I13 and checked by `tests/functional/test_parity.py`.
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-29: House style is `import molt as m`.** It keeps resolution lazy
+  (I1), so `hasattr(m, "docker")` checks and fakes work. `from molt import git`
+  works too, but resolves at import time and so fails on machines without the
+  tool. `from molt import *` exports only the API, never executables: on macOS,
+  `open`, `id`, `test` and `time` on `$PATH` would shadow Python names.
 - **2026-11-29: Dry run (I5, I12).** Just another option, so it gets scoping and
   precedence for free: `_dry_run=False` on one call runs a read-only lookup
   inside a dry-run script. `MOLT_DRY_RUN=1` turns it on with no code changes.

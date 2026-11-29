@@ -25,7 +25,7 @@ def test_builds_runs_and_cleans_up(molt_fake, capsys):
     assert "  build | #2 FROM alpine:3.20" in out  # stderr was merged and streamed
     assert "(8.5 MB, arm64)" in out
     [build] = molt_fake.called("docker", "build", build_arg="MESSAGE=hello there", progress="plain")
-    assert build.timeout == 600  # from molt.options(timeout=600)
+    assert build.timeout == 600  # from m.options(timeout=600)
     assert molt_fake.calls[-1].args[:2] == ("rmi", "--force")
 
 
