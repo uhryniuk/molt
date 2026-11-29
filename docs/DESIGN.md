@@ -91,7 +91,7 @@ onward (`|`) or write it out (`>`, `>>`).
 - **Env operators (`cmd % {...}`, `cmd + {...}`).** Unreadable; use
   `molt.bake(cmd, _env=...)` (T016) or `_env=` (T014).
 - **`Command | Command`.** Reserved for a lazy streaming pipeline, if T019
-  goes ahead. Until then it's a `TypeError`.
+  goes ahead. Until then it's a `TypeError` that says so and suggests `a() | b`.
 
 ### Hazards, and how they're handled
 

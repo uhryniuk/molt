@@ -14,7 +14,7 @@ from collections.abc import Callable
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Any, Final, cast
+from typing import IO, Any, Final, Never, NoReturn, cast
 
 from molt.result import Result, decode, encode
 
@@ -318,6 +318,15 @@ class Command:
         if not isinstance(path, (str, os.PathLike)):  # pyright: ignore[reportUnnecessaryIsInstance]
             return NotImplemented
         return self(_in=Path(path))
+
+    def __or__(self, other: Never) -> NoReturn:
+        """``Command | Command`` is reserved for streaming pipelines (DESIGN.md §2).
+
+        Typed as ``Never`` so type checkers reject it; at runtime it explains the fix.
+        """
+        raise TypeError(
+            "Command | Command is reserved for streaming pipelines; call the left side to pipe its output: a() | b",
+        )
 
     def __ror__(self, data: str | bytes | os.PathLike[str]) -> Result:
         """``"text" | cmd`` / ``Path("f") | cmd``: run with data (or a file) as stdin. Same as ``cmd(_in=data)``."""
