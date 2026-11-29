@@ -2,6 +2,65 @@
 
 <!-- version list -->
 
+## v0.3.0 (2026-11-29)
+
+### Bug Fixes
+
+- **T047**: Dry_run example merges the child's stderr instead of racing two print callbacks
+  ([#42](https://github.com/uhryniuk/molt/pull/42),
+  [`edce348`](https://github.com/uhryniuk/molt/commit/edce3485a44afbb58e40127055fb9fe72f4dd5a5))
+
+- **T048**: Table example names ps columns (COMM on macOS, COMMAND on Linux)
+  ([#43](https://github.com/uhryniuk/molt/pull/43),
+  [`7271882`](https://github.com/uhryniuk/molt/commit/72718823b788d14fbf917977dd2cc2345a622cd6))
+
+- **T049**: Targets example builds its command target under dry run (no docker needed)
+  ([#44](https://github.com/uhryniuk/molt/pull/44),
+  [`5ccbc94`](https://github.com/uhryniuk/molt/commit/5ccbc94d2470fa445d03a070a164f8c61b8d4ea4))
+
+### Chores
+
+- **T051**: Move examples/ into molt/examples/recipes (shipped, listed by python -m molt.examples)
+  ([#46](https://github.com/uhryniuk/molt/pull/46),
+  [`17ac969`](https://github.com/uhryniuk/molt/commit/17ac969569a60624fff66622214a80ac97282faa))
+
+### Features
+
+- **T045**: Python -m molt.examples: shipped, output-checked examples with a coverage test
+  ([#40](https://github.com/uhryniuk/molt/pull/40),
+  [`5bb925e`](https://github.com/uhryniuk/molt/commit/5bb925e6e7c6111e32df0f09f3e2690eebedea73))
+
+- **T046**: Basics examples: run, flags, subcommands, results, piping, redirects, streaming
+  ([#41](https://github.com/uhryniuk/molt/pull/41),
+  [`79b389d`](https://github.com/uhryniuk/molt/commit/79b389d88df22d7a2c1cc05b05102d6993aab9bb))
+
+- **T047**: Options examples ([#42](https://github.com/uhryniuk/molt/pull/42),
+  [`edce348`](https://github.com/uhryniuk/molt/commit/edce3485a44afbb58e40127055fb9fe72f4dd5a5))
+
+- **T047**: Options examples: cwd_env, timeout, retry, dry_run, tracing, sudo, terminal, scopes,
+  cd_export ([#42](https://github.com/uhryniuk/molt/pull/42),
+  [`edce348`](https://github.com/uhryniuk/molt/commit/edce3485a44afbb58e40127055fb9fe72f4dd5a5))
+
+- **T048**: Toolkit examples ([#43](https://github.com/uhryniuk/molt/pull/43),
+  [`7271882`](https://github.com/uhryniuk/molt/commit/72718823b788d14fbf917977dd2cc2345a622cd6))
+
+- **T048**: Toolkit examples: require, globbing, secret, spawn, parallel, table
+  ([#43](https://github.com/uhryniuk/molt/pull/43),
+  [`7271882`](https://github.com/uhryniuk/molt/commit/72718823b788d14fbf917977dd2cc2345a622cd6))
+
+- **T049**: Remote examples; fix molt.fleet under MOLT_DRY_RUN
+  ([#44](https://github.com/uhryniuk/molt/pull/44),
+  [`5ccbc94`](https://github.com/uhryniuk/molt/commit/5ccbc94d2470fa445d03a070a164f8c61b8d4ea4))
+
+- **T050**: Testing examples: fake, replies, strictness, cassettes, pytest fixture
+  ([#45](https://github.com/uhryniuk/molt/pull/45),
+  [`94d3ef3`](https://github.com/uhryniuk/molt/commit/94d3ef314fb4c1a3bef618e78a7ceb6eed026390))
+
+- **T052**: Docstrings point at examples; generated examples index, llms.txt, AGENTS.md
+  ([#47](https://github.com/uhryniuk/molt/pull/47),
+  [`dde5794`](https://github.com/uhryniuk/molt/commit/dde5794538fef6f0ad319c35f7b8dbc296847951))
+
+
 ## v0.2.0 (2026-11-29)
 
 ### Continuous Integration
