@@ -1,0 +1,7 @@
+Filesystem        Size    Used   Avail Capacity iused ifree %iused  Mounted on
+/dev/disk3s1s1   228Gi    17Gi    29Gi    37%    453k  309M    0%   /
+devfs            212Ki   212Ki     0Bi   100%     735     0  100%   /dev
+/dev/disk3s6     228Gi   2.0Gi    29Gi     7%       2  309M    0%   /System/Volumes/VM
+/dev/disk3s2     228Gi    15Gi    29Gi    34%    1.6k  309M    0%   /System/Volumes/Preboot
+/dev/disk3s5     228Gi   161Gi    29Gi    85%    3.3M  309M    1%   /System/Volumes/Data
+map auto_home      0Bi     0Bi     0Bi   100%       0     0     -   /System/Volumes/Data/home
