@@ -18,6 +18,8 @@ inv = pytest.mark.invariant
         ("dry_run", True, ["--dry-run"]),
         ("x", False, []),
         ("x", None, []),
+        ("for_", "condition=Ready", ["--for=condition=Ready"]),
+        ("class_", True, ["--class"]),
     ],
 )
 def test_flag_mapping(key, value, expected):

@@ -25,6 +25,7 @@ from molt._secrets import Secret, secret
 from molt.command import (
     STDOUT,
     Command,
+    CommandError,
     CommandNotFoundError,
     Job,
     Pipeline,
@@ -36,13 +37,16 @@ from molt.command import (
     spawn,
     stream,
 )
+from molt.remote import Host, host, remote
 from molt.result import Result
 
 __version__: str = _version("python-molt")
 __all__ = [
     "STDOUT",
     "Command",
+    "CommandError",
     "CommandNotFoundError",
+    "Host",
     "Job",
     "MissingToolError",
     "NoMatchError",
@@ -54,9 +58,11 @@ __all__ = [
     "bake",
     "cmd",
     "glob",
+    "host",
     "options",
     "parallel",
     "pipe",
+    "remote",
     "require",
     "secret",
     "spawn",

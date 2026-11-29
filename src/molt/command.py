@@ -51,6 +51,21 @@ Sink = str | os.PathLike[str] | IO[Any] | LineCallback | _Stdout | None
 """``_out``/``_err``: None captures; a str/path is a file; a file object; a line callback."""
 
 
+class CommandError(subprocess.CalledProcessError):
+    """A command failed under ``_check``; the message ends with its stderr.
+
+    A ``subprocess.CalledProcessError`` (catch either), but readable: the last
+    lines of stderr are part of ``str(e)``, so a traceback says *why*.
+    """
+
+    def __str__(self) -> str:
+        """``Command '...' returned non-zero exit status N.`` plus the stderr tail."""
+        message = super().__str__()
+        stderr = self.stderr if isinstance(self.stderr, str) else ""
+        tail = stderr.strip().splitlines()[-10:]
+        return message + ("\nstderr:\n  " + "\n  ".join(tail) if tail else "")
+
+
 class CommandNotFoundError(AttributeError):
     """Raised when a name does not resolve to an executable on $PATH."""
 
@@ -58,10 +73,13 @@ class CommandNotFoundError(AttributeError):
 def _flag(key: str, value: object) -> list[str]:
     """Map one keyword argument to argv flags (I6).
 
-    ``n=5 -> ["-n", "5"]``, ``color="auto" -> ["--color=auto"]``, ``all=True -> ["--all"]``.
+    ``n=5 -> ["-n", "5"]``, ``color="auto" -> ["--color=auto"]``, ``all=True -> ["--all"]``,
+    and a trailing ``_`` for Python keywords: ``for_="Ready" -> ["--for=Ready"]``.
     """
     if value is False or value is None:
         return []
+    if key.endswith("_"):  # Python keywords as flags: for_="x" -> --for=x, class_ -> --class
+        key = key[:-1]
     if len(key) == 1:
         return [f"-{key}"] if value is True else [f"-{key}", str(value)]
     opt = f"--{key.replace('_', '-')}"
@@ -153,6 +171,9 @@ class _Stage:
 
     argv: tuple[str, ...]
     proc: _Proc
+    view: tuple[str, ...] | None = None  # remote: the command as the target runs it
+    host: str | None = None  # remote: the target's label
+    remote_cwd: str | None = None  # remote: cwd on the target
 
 
 def _environment(overrides: Mapping[str, str | None] | None) -> dict[str, str] | None:
@@ -169,6 +190,15 @@ def _environment(overrides: Mapping[str, str | None] | None) -> dict[str, str] |
 
 
 def _stage(argv: list[str], o: Mapping[str, object]) -> _Stage:
+    overrides = freeze_env(o["_env"]) if o.get("_env") is not None else ()
+    if (target := o.get("_remote")) is not None:
+        from molt.remote import transport
+
+        remote = transport(target)
+        cwd = os.fspath(cast("str | os.PathLike[str]", o["_cwd"])) if o.get("_cwd") is not None else None
+        wrapped = remote.wrap(tuple(argv), cwd, overrides, tty=bool(o.get("_tty")))
+        # Locally we only run the transport (ssh, docker exec ...): no local cwd/env.
+        return _Stage(tuple(wrapped), _Proc(overrides=overrides), tuple(argv), remote.label, cwd)
     return _Stage(
         tuple(argv),
         _Proc(
@@ -260,7 +290,8 @@ def _render(stages: list[_Stage], o: Mapping[str, object]) -> str:
         prefix = " ".join(env) + " " if env else ""
         if any(e.startswith("-u ") for e in env):
             prefix = "env " + prefix
-        words.append(prefix + shlex.join([Path(stage.argv[0]).name, *stage.argv[1:]]))
+        argv = stage.view or stage.argv
+        words.append(prefix + shlex.join([Path(argv[0]).name, *argv[1:]]))
     line = " | ".join(words)
     source, out, err = o.get("_in"), o.get("_out"), o.get("_err")
     if isinstance(source, (str, bytes, Result)):
@@ -274,8 +305,10 @@ def _render(stages: list[_Stage], o: Mapping[str, object]) -> str:
         line += " 2>&1"
     elif err is not None and not callable(err):
         line += f" 2{'>>' if o.get('_append') else '>'} {_shown(err)}"
-    if (cwd := stages[-1].proc.cwd) is not None:
+    if (cwd := stages[-1].remote_cwd or stages[-1].proc.cwd) is not None:
         line = f"cd {_shown(cwd)} && {line}"
+    if (host := stages[-1].host) is not None:
+        line = f"[{host}] {line}"
     return redact(line)
 
 
@@ -444,7 +477,7 @@ def _run_job(stages: list[_Stage], o: Mapping[str, object], on_start: OnStart | 
 
 def _checked(result: Result, o: Mapping[str, object]) -> Result:
     if o.get("_check") and not result.ok:
-        raise subprocess.CalledProcessError(
+        raise CommandError(
             result.returncode,
             redact_all(result.args),
             redact(result.stdout),
@@ -611,6 +644,7 @@ class Command:
         _dry_run: bool | None = None,
         _trace: bool | None = None,
         _retry: int | Retry | None = None,
+        _remote: object = None,
         **flags: object,
     ) -> Result:
         """Run the command to completion.
@@ -644,6 +678,9 @@ class Command:
             _retry: Retry on failure: a number of retries, or ``molt.Retry(...)``
                 for delay, backoff, which exit codes, and timeouts. ``_check``
                 applies to the final attempt only.
+            _remote: Run on another machine or container instead: a host such as
+                ``"deploy@web1"``, a URL (``"docker://api"``,
+                ``"kubectl://pod?namespace=x"``) or a transport. See ``molt.remote``.
             **flags: Keyword flags. Names starting with ``_`` are reserved for molt.
 
         Returns:
@@ -670,11 +707,19 @@ class Command:
             "_dry_run": _dry_run,
             "_trace": _trace,
             "_retry": _retry,
+            "_remote": _remote,
         }
         return self._run(args, flags, {k: v for k, v in given.items() if v is not None})
 
-    def _argv(self, args: tuple[object, ...] = (), flags: Mapping[str, object] | None = None) -> list[str]:
-        argv = [self._path, *self._bound]
+    def _argv(
+        self,
+        args: tuple[object, ...] = (),
+        flags: Mapping[str, object] | None = None,
+        *,
+        remote: bool = False,
+    ) -> list[str]:
+        # On a remote target, run the name as written: our local path means nothing there.
+        argv = [self._name if remote else self._path, *self._bound]
         for key, value in (flags or {}).items():
             argv += _flag(key, value)
         return argv + [_arg(a) for a in args]
@@ -687,7 +732,7 @@ class Command:
         on_start: OnStart | None = None,
     ) -> Result:
         o = merge(current(), dict(self._opts), given)
-        return _execute([_stage(self._argv(args, flags), o)], o, on_start)
+        return _execute([_stage(self._argv(args, flags, remote=o.get("_remote") is not None), o)], o, on_start)
 
     # Operators (DESIGN.md §2): every operator except [], .attr and @ runs the command.
 
@@ -769,6 +814,7 @@ class Pipeline:
         _dry_run: bool | None = None,
         _trace: bool | None = None,
         _retry: int | Retry | None = None,
+        _remote: object = None,
     ) -> Result:
         """Run every stage to completion.
 
@@ -788,6 +834,7 @@ class Pipeline:
             "_dry_run": _dry_run,
             "_trace": _trace,
             "_retry": _retry,
+            "_remote": _remote,
         }
         return self._run((), {}, {k: v for k, v in given.items() if v is not None})
 
@@ -800,7 +847,10 @@ class Pipeline:
     ) -> Result:
         del args, flags  # pipelines take no arguments; bind them on the stages
         scope = current()
-        stages = [_stage(c._argv(), merge(scope, dict(c._opts), given)) for c in self._stages]
+        stages = [
+            _stage(c._argv(remote=(so := merge(scope, dict(c._opts), given)).get("_remote") is not None), so)
+            for c in self._stages
+        ]
         return _execute(stages, merge(scope, given), on_start)
 
     def __or__(self, other: Command | Pipeline) -> Pipeline:
@@ -1124,6 +1174,9 @@ def resolve(name: str, *, exact: bool = False) -> Command:
     Raises:
         CommandNotFoundError: No matching executable is on $PATH.
     """
+    if current().get("_remote") is not None:
+        # The program lives on the target; there's nothing to look up locally.
+        return Command(name if exact or "_" not in name else name.replace("_", "-"), name)
     candidates = (name,) if exact else (name, name.replace("_", "-"))
     for candidate in candidates:
         path = _backend.which(candidate) if _backend is not None else shutil.which(candidate)

@@ -335,3 +335,16 @@ def test_bake_and_at_under_fake(tmp_path):
     assert sh.calls[0].argv == ("kubectl", "--context=prod", "get", "nodes")
     assert sh.calls[0].cwd == str(tmp_path)
     assert Path(sh.calls[0].cwd).exists()
+
+
+def test_check_errors_show_stderr():
+    with fake() as sh:
+        sh.on("docker").fails(125, stderr="line1\ndocker: Error response from daemon: port is already allocated.\n")
+        with pytest.raises(molt.CommandError) as e:
+            molt.docker.run("img", _check=True)
+        sh.on("true").fails(1)
+        with pytest.raises(subprocess.CalledProcessError) as quiet:
+            molt.true(_check=True)
+    assert str(e.value).endswith("stderr:\n  line1\n  docker: Error response from daemon: port is already allocated.")
+    assert isinstance(e.value, subprocess.CalledProcessError)
+    assert "stderr" not in str(quiet.value)

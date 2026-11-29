@@ -1,5 +1,6 @@
 """Every ```python block in README.md runs, in order, so the docs can't drift."""
 
+import contextlib
 import re
 from pathlib import Path
 
@@ -32,9 +33,14 @@ def test_readme_has_python_blocks():
 def test_readme_blocks_run(sandbox, capsys):
     namespace: dict[str, object] = {}
     for i, block in enumerate(BLOCKS):
+        # Remote examples name hosts that don't exist; show them, don't ssh.
+        scope = molt.options(dry_run=True) if "m.remote(" in block else contextlib.nullcontext()
         try:
-            exec(compile(block, f"README.md block {i}", "exec"), namespace)
+            with scope:
+                exec(compile(block, f"README.md block {i}", "exec"), namespace)
         except Exception as e:  # pragma: no cover - the message is the point
             pytest.fail(f"README block {i} failed: {e!r}\n{block}")
-    out = capsys.readouterr().out
+    captured = capsys.readouterr()
+    out = captured.out
+    assert "[dry-run] [web1] cd /srv/app && git pull" in captured.err  # remote block: shown, not run
     assert "commit 2" in out  # the quickstart's git log loop printed

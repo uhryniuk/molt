@@ -103,6 +103,21 @@ read-only lookups the script needs in order to continue.
 `m.cd` and `m.export` take effect immediately, and undo themselves at the
 end of a `with` block. `m.options` is the thread-safe, context-local version.
 
+## Remote: run it over there
+
+The same script logic, with the commands running on another machine, container
+or pod. Arguments are quoted for the remote shell, so nothing is injected:
+
+```python
+with m.remote("deploy@web1"):                # ssh; also "docker://api", "kubectl://pod?namespace=prod"
+    m.git.pull(_cwd="/srv/app")
+    m.systemctl.restart("api")
+
+web = m.host("web1")                         # or a handle: web.df("-h")
+```
+
+Trace, dry run and test fakes all show the remote command with `[web1]`.
+
 ## Testing your scripts
 
 Fake the commands, run your code, check the result. Nothing real runs, and the
