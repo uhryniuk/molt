@@ -5,6 +5,7 @@ This is the only module that starts processes (see DESIGN.md, I2/I5/I6).
 
 from __future__ import annotations
 
+import atexit
 import contextvars
 import io
 import logging
@@ -12,15 +13,18 @@ import os
 import queue
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import threading
 import time
+import weakref
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import IO, Any, Final, Protocol, cast
+from types import TracebackType
+from typing import IO, Any, Final, Protocol, Self, cast
 
 from molt._options import OPTION_NAMES, current, freeze_env, merge
 from molt._secrets import redact, redact_all
@@ -414,7 +418,16 @@ def _run_job(stages: list[_Stage], o: Mapping[str, object], on_start: OnStart | 
                 )
                 returncode, out_bytes, err_bytes = proc.returncode, proc.stdout or b"", proc.stderr or b""
             else:
-                returncode, out_bytes, err_bytes = _run_streaming(stages, stdin, data, out, err, timeout, on_start)
+                returncode, out_bytes, err_bytes = _run_streaming(
+                    stages,
+                    stdin,
+                    data,
+                    out,
+                    err,
+                    timeout,
+                    on_start,
+                    new_session=bool(o.get("_spawned")),
+                )
             for stream, raw in ((out, out_bytes), (err, err_bytes)):
                 if stream.writeback is not None:
                     _write_back(stream.writeback, raw)
@@ -447,6 +460,8 @@ def _run_streaming(
     err: _Stream,
     timeout: float | None,
     on_start: OnStart | None,
+    *,
+    new_session: bool = False,
 ) -> tuple[int, bytes, bytes]:
     """Start every stage at once, wired by OS pipes, with a thread per pipe we read.
 
@@ -471,6 +486,7 @@ def _run_streaming(
                 stderr=err.target,
                 cwd=stage.proc.cwd,
                 env=stage.proc.env,
+                start_new_session=new_session,  # spawned jobs: kill the whole group later
             )
             if i > 0:
                 # The next stage holds its own copy now; ours must close so SIGPIPE works.
@@ -835,6 +851,136 @@ def pipe(*parts: Command | Pipeline) -> Pipeline:
     if len(stages) < 2:
         raise ValueError("a pipeline needs at least two commands")
     return Pipeline(stages)
+
+
+class Job:
+    """A command running in the background; from ``molt.spawn``.
+
+    Use it as a context manager to guarantee cleanup: the process (and anything it
+    started) is killed when the block exits, even on an exception. Jobs still
+    running at interpreter exit are killed too.
+    """
+
+    def __init__(self, target: Command | Pipeline, args: tuple[object, ...], flags: Mapping[str, object]) -> None:
+        """Use ``molt.spawn``."""
+        self._procs: list[subprocess.Popen[bytes]] = []
+        self._started = threading.Event()
+        self._result: Result | None = None
+        self._error: BaseException | None = None
+        self._killed = False
+        opts = {k: v for k, v in flags.items() if k.startswith("_")}
+        if unknown := sorted(opts.keys() - OPTION_NAMES):
+            raise TypeError(f"unknown molt option(s): {', '.join(unknown)}")
+        self._check = opts.pop("_check", None)
+        cmd_flags = {k: v for k, v in flags.items() if not k.startswith("_")}
+        given = {**opts, "_check": False, "_spawned": True}
+
+        def on_start(procs: list[subprocess.Popen[bytes]]) -> None:
+            self._procs.extend(procs)
+            self._started.set()
+
+        def work() -> None:
+            try:
+                self._result = target._run(args, cmd_flags, given, on_start=on_start)
+            except BaseException as e:  # re-raised by wait()
+                self._error = e
+            finally:
+                self._started.set()
+
+        self._thread = threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True)
+        _live_jobs.add(self)
+        self._thread.start()
+
+    @property
+    def running(self) -> bool:
+        """Whether the job hasn't finished yet."""
+        return self._thread.is_alive()
+
+    @property
+    def pids(self) -> list[int]:
+        """Process ids, one per pipeline stage (empty under dry run or a fake)."""
+        self._started.wait(5)
+        return [p.pid for p in self._procs]
+
+    def wait(self, timeout: float | None = None) -> Result:
+        """Wait for the job to finish and return its Result.
+
+        ``_check`` (from ``spawn`` or scopes) applies here, unless the job was killed
+        with ``kill()``: an intentional kill isn't a failure.
+
+        Raises:
+            TimeoutError: Still running after ``timeout`` seconds.
+        """
+        self._thread.join(timeout)
+        if self._thread.is_alive():
+            raise TimeoutError(f"job still running after {timeout}s")
+        _live_jobs.discard(self)
+        if self._error is not None:
+            raise self._error
+        result = cast("Result", self._result)
+        check = self._check if self._check is not None else current().get("_check")
+        return result if self._killed else _checked(result, {"_check": check})
+
+    def kill(self, grace: float = 3.0) -> Result:
+        """Stop the job: SIGTERM its process groups, SIGKILL after ``grace`` seconds."""
+        self._started.wait(5)
+        self._killed = True
+        alive = [p for p in self._procs if p.poll() is None]
+        for p in alive:
+            with suppress(ProcessLookupError, PermissionError):
+                os.killpg(p.pid, signal.SIGTERM)
+        deadline = time.monotonic() + grace
+        for p in alive:
+            try:
+                p.wait(max(0.0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                with suppress(ProcessLookupError, PermissionError):
+                    os.killpg(p.pid, signal.SIGKILL)
+        return self.wait()
+
+    def __enter__(self) -> Self:
+        """The job is already running."""
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        """Kill the job if it's still running; never leave it behind."""
+        if self.running:
+            self.kill()
+
+    def __repr__(self) -> str:
+        """Show the state and pids."""
+        state = "running" if self.running else "done"
+        return f"<molt.Job {state} pids={[p.pid for p in self._procs]}>"
+
+
+_live_jobs: weakref.WeakSet[Job] = weakref.WeakSet()
+
+
+@atexit.register
+def _kill_leftover_jobs() -> None:  # pragma: no cover - runs at interpreter exit
+    for job in list(_live_jobs):
+        if job.running:
+            job.kill(grace=1.0)
+
+
+def spawn(target: Command | Pipeline, *args: object, **flags: object) -> Job:
+    """Start ``target`` in the background and return a ``Job`` right away.
+
+    Args and flags work like calling it; ``_`` options too (``_out=callback`` to
+    watch output live). ``with`` guarantees cleanup (I3: calling still runs; this
+    is just a call that doesn't wait).
+
+    Example:
+        with m.spawn(m.kubectl.port_forward["svc/api", "8080:80"]):
+            m.curl("-fsS", "localhost:8080/health", _retry=5)
+        # the port-forward is gone here, even if curl raised
+    """
+    return Job(target, args, flags)
 
 
 _DONE: Final = object()

@@ -173,6 +173,13 @@ Trace: with `_trace` in effect (per call, `options(trace=True)` or
 stderr, using the same renderer as dry run; failures and timeouts are traced
 before they raise. Every command is also logged at DEBUG to the `molt` logger.
 
+Background: `molt.spawn(cmd, *args, **flags)` starts a job and returns a `Job`
+right away (`.wait()` gives the Result, plus `.kill()`, `.running`, `.pids`). Each
+stage runs in its own process group so `kill()` (SIGTERM, then SIGKILL after a
+grace period) takes children with it; `with` guarantees that, and jobs left
+running at interpreter exit are killed. `_check` is applied at `wait()`, and an
+intentional `kill()` is never a failure.
+
 Process options, per call: `_cwd=` (working directory for this process only),
 `_env=` (merged over the current environment; a `None` value removes a
 variable), `_timeout=` (seconds; see I4).
@@ -369,6 +376,11 @@ Guaranteed by invariant I13 and checked by `tests/functional/test_parity.py`.
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-29: `molt.spawn()` instead of `_bg=True` (T035).** A flag that changes
+  the return type needs triplicated overloads of `__call__` to type precisely;
+  `spawn(cmd)` is the explicit spelling and reads well in a `with`. `&` stays
+  reserved. Process groups (`start_new_session`) make cleanup include
+  grandchildren.
 - **2026-11-29: Secrets are redacted by value (T034).** A `Secret` str subclass
   alone would lose its type in `f"Bearer {token}"`, so `m.secret()` registers
   the value and `redact()` scrubs it (longest first) in dry run, trace, logging,
