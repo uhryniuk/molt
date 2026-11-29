@@ -175,6 +175,7 @@ option, public name, operator or testing API is covered by no example.
 
 Actions → **release** → Run workflow. The version comes from conventional
 commits (`feat:` → minor, `fix:` → patch while on 0.x); the first release is
-v0.1.0. It tags `vX.Y.Z`, updates CHANGELOG.md, and creates a GitHub release
+v0.1.0. Pick `bump: patch` (or minor/major) to release changes the commits alone
+wouldn't, like docs. It tags `vX.Y.Z`, updates CHANGELOG.md, and creates a GitHub release
 with the wheel and sdist attached. Check it with
 `uv add git+https://github.com/uhryniuk/molt@vX.Y.Z`.
