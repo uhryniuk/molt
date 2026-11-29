@@ -85,3 +85,14 @@ def test_cd_is_builtin(tmp_path):
     assert pysh.cd is pysh.__builtin__.cd
     pysh.cd(tmp_path)
     assert pysh.__builtin__.pwd() == tmp_path.resolve()
+
+
+def test_subscript_lookup():
+    assert pysh["echo"]("hi").stdout == "hi\n"
+    assert pysh["["]("1", "-eq", "1", "]").ok  # non-identifier name
+    assert pysh["cd"] is pysh.__builtin__.cd
+
+
+def test_subscript_is_exact():
+    with pytest.raises(pysh.CommandNotFound):
+        pysh["git_definitely_not_real"]

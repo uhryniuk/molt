@@ -95,9 +95,11 @@ class Command:
         return f"<pysh.Command {self.name}{bound} -> {self.path}>"
 
 
-def resolve(name: str) -> Command:
-    # Python identifiers can't contain '-', so try `foo_bar` then `foo-bar`.
-    for candidate in (name, name.replace("_", "-")):
+def resolve(name: str, *, exact: bool = False) -> Command:
+    # Python identifiers can't contain '-', so try `foo_bar` then `foo-bar`
+    # (unless exact, as with pysh["name"]).
+    candidates = (name,) if exact else (name, name.replace("_", "-"))
+    for candidate in candidates:
         path = shutil.which(candidate)
         if path:
             return Command(candidate, path)
