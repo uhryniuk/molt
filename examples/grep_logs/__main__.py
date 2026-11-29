@@ -10,7 +10,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-import molt
+import molt as m
 
 
 def main(log: str, report: str = "errors.txt") -> int:
@@ -19,13 +19,13 @@ def main(log: str, report: str = "errors.txt") -> int:
         return 1
 
     levels: Counter[str] = Counter()
-    for line in molt.cut["-d", " ", "-f", "2"] < log:  # cut -d ' ' -f 2 < LOG
+    for line in m.cut["-d", " ", "-f", "2"] < log:  # cut -d ' ' -f 2 < LOG
         levels[line] += 1
     for level, n in levels.most_common():
         print(f"{level:<6} {n}")
 
     # grep ERROR | cut -f 3- | sort | uniq -c: an inert pipeline, run below
-    errors = molt.grep["ERROR"] | molt.cut["-d", " ", "-f", "3-"] | molt.sort | molt.uniq["-c"]
+    errors = m.grep["ERROR"] | m.cut["-d", " ", "-f", "3-"] | m.sort | m.uniq["-c"]
     _ = errors(_in=Path(log)) > report  # run it, then save stdout
     print(f"wrote {report}")
     return 0

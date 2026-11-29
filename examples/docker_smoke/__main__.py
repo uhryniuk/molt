@@ -13,7 +13,7 @@ import tempfile
 import uuid
 from pathlib import Path
 
-import molt
+import molt as m
 
 DOCKERFILE = """\
 FROM alpine:3.20
@@ -28,10 +28,10 @@ def build_log(line: str) -> None:
 
 
 def main(message: str = "hello from molt") -> int:
-    if not hasattr(molt, "docker"):  # a missing executable is just a missing attribute
+    if not hasattr(m, "docker"):  # a missing executable is just a missing attribute
         print("docker isn't installed", file=sys.stderr)
         return 1
-    docker = molt.docker
+    docker = m.docker
 
     server = docker.version(format="{{.Server.Version}}")  # docker version --format=...
     if not server:
@@ -43,7 +43,7 @@ def main(message: str = "hello from molt") -> int:
     with tempfile.TemporaryDirectory() as context:
         (Path(context) / "Dockerfile").write_text(DOCKERFILE)
         try:
-            with molt.options(check=True, timeout=600):  # set -e, and never hang forever
+            with m.options(check=True, timeout=600):  # set -e, and never hang forever
                 # BuildKit logs to stderr: merge it into stdout and stream every line.
                 docker.build(
                     context,
@@ -51,7 +51,7 @@ def main(message: str = "hello from molt") -> int:
                     build_arg=f"MESSAGE={message}",
                     progress="plain",
                     _out=build_log,
-                    _err=molt.STDOUT,
+                    _err=m.STDOUT,
                 )
                 [image] = docker.image.inspect(tag).json()
                 print(f"built {tag} ({image['Size'] / 1e6:.1f} MB, {image['Architecture']})")

@@ -8,11 +8,11 @@ directory with @, and `and`/`or` as the shell's && and ||.
 
 import sys
 
-import molt
+import molt as m
 
 
 def main(repo: str = ".") -> int:
-    git = molt.git @ repo  # every call runs inside the repo
+    git = m.git @ repo  # every call runs inside the repo
 
     inside = git.rev_parse(is_inside_work_tree=True)  # git rev-parse --is-inside-work-tree
     if not inside:

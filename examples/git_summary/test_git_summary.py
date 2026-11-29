@@ -18,7 +18,7 @@ def test_summary(molt_fake, capsys, tmp_path):
         "changes: 1 file(s)",
         "  ?? new.txt",
     ]
-    assert all(call.cwd == str(tmp_path) for call in molt_fake.calls)  # molt.git @ repo
+    assert all(call.cwd == str(tmp_path) for call in molt_fake.calls)  # m.git @ repo
 
 
 def test_log_falls_back_when_short_log_fails(molt_fake, capsys):

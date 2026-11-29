@@ -2,7 +2,7 @@
 
     python -m examples.backup SOURCE [DEST_DIR]
 
-Shows: molt.options(check=True) for set -e style scripts, cd as a context
+Shows: m.options(check=True) for set -e style scripts, cd as a context
 manager, per-call _env, and catching a failed command.
 """
 
@@ -11,7 +11,7 @@ import sys
 import time
 from pathlib import Path
 
-import molt
+import molt as m
 
 
 def main(source: str, dest: str = ".") -> int:
@@ -19,9 +19,9 @@ def main(source: str, dest: str = ".") -> int:
     archive = Path(dest).resolve() / f"{src.name}-{time.strftime('%Y%m%d-%H%M%S')}.tar.gz"
 
     try:
-        with molt.options(check=True), molt.cd(src.parent):  # like `set -e; cd ...`
-            molt.tar("-czf", archive, src.name, _env={"COPYFILE_DISABLE": "1"})  # no macOS ._ files
-            listing = molt.tar("-tzf", archive)
+        with m.options(check=True), m.cd(src.parent):  # like `set -e; cd ...`
+            m.tar("-czf", archive, src.name, _env={"COPYFILE_DISABLE": "1"})  # no macOS ._ files
+            listing = m.tar("-tzf", archive)
     except subprocess.CalledProcessError as e:
         print(f"backup failed ({e.returncode}): {e.stderr.strip()}", file=sys.stderr)
         return 1
