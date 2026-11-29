@@ -1,9 +1,11 @@
 """Archive a directory into a timestamped tarball, strictly.
 
-    python -m examples.backup SOURCE [DEST_DIR]
+    python -m molt.examples.recipes.backup SOURCE [DEST_DIR]
 
 Shows: failures raising by default (like set -e), cd as a context manager,
 per-call _env, and catching a failed command.
+
+Covers: cd, _env, CommandError
 """
 
 import sys

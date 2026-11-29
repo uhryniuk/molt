@@ -1,9 +1,11 @@
 """Count the Python files under a directory, and their lines.
 
-    python -m examples.count_py [DIR]
+    python -m molt.examples.recipes.count_py [DIR]
 
 Shows: bound args with [], a streaming pipeline, iterating lines, and
 a failure as data with _check=False.
+
+Covers: [], |, Pipeline, Result.__iter__, _check
 """
 
 import sys

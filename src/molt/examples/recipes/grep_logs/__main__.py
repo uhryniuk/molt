@@ -1,9 +1,11 @@
 """Count log levels and save the errors to a report.
 
-    python -m examples.grep_logs LOGFILE [REPORT]
+    python -m molt.examples.recipes.grep_logs LOGFILE [REPORT]
 
 Shows: reading stdin from a file with <, a pipeline built with |, writing
 stdout with >, and streaming a command's lines with a for loop.
+
+Covers: <, |, >, Pipeline
 """
 
 import sys

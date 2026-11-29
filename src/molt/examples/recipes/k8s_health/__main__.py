@@ -1,10 +1,13 @@
 """Report on a Kubernetes cluster's health; exits non-zero if anything is wrong.
 
-    python -m examples.k8s_health [--context NAME] [--restarts N]
+    python -m molt.examples.recipes.k8s_health [--context NAME] [--restarts N]
 
 Shows: binding global flags with m.bake (kubectl --context=...), nested
 subcommands (kubectl.get.pods), JSON output, scoped timeouts, and fetching
 logs for several pods concurrently from threads.
+
+Covers: bake, Result.json, options(timeout)
+Requires: kubectl
 """
 
 import sys

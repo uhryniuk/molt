@@ -241,7 +241,7 @@ def test_deploy(molt_fake):
   runs the real tools once and saves what they did; after that the test replays
   the file with no tools needed. Delete the file to re-record.
 
-Each example ships with its tests, e.g. [`examples/k8s_health`](examples/k8s_health/test_k8s_health.py).
+Each recipe ships with its tests, e.g. [`recipes/k8s_health`](src/molt/examples/recipes/k8s_health/test_k8s_health.py).
 
 ## Gotchas
 
@@ -257,15 +257,15 @@ Each example ships with its tests, e.g. [`examples/k8s_health`](examples/k8s_hea
 
 ## Examples
 
-Runnable scripts in [`examples/`](examples/):
+Whole scripts in [`recipes/`](src/molt/examples/recipes/):
 
 ```sh
-python -m examples.count_py src         # find | wc -l, iterating lines
-python -m examples.git_summary .        # subcommands, @, and/or
-python -m examples.grep_logs app.log    # <, pipelines, >, streaming
-python -m examples.backup src backups/  # options(check=True), cd, _env
-python -m examples.docker_smoke         # build (streamed), inspect JSON, run, always clean up
-python -m examples.k8s_health           # bake --context, kubectl JSON, logs fetched in threads
+python -m molt.examples.recipes.count_py src         # find | wc -l, iterating lines
+python -m molt.examples.recipes.git_summary .        # subcommands, @, and/or
+python -m molt.examples.recipes.grep_logs app.log    # <, pipelines, >, streaming
+python -m molt.examples.recipes.backup src backups/  # failures raise, cd, _env
+python -m molt.examples.recipes.docker_smoke         # build (streamed), inspect JSON, run, always clean up
+python -m molt.examples.recipes.k8s_health           # bake --context, kubectl JSON, logs fetched in threads
 ```
 
 ## Development

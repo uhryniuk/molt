@@ -1,11 +1,11 @@
 """How to test a molt script: fake the commands, call main(), check output and calls.
 
-Run with: uv run pytest examples/k8s_health
+Run with: uv run pytest src/molt/examples/recipes/k8s_health
 """
 
 from typing import Any
 
-from examples.k8s_health.__main__ import main
+from molt.examples.recipes.k8s_health.__main__ import main
 
 
 def node(name: str, ready: bool = True) -> dict[str, Any]:
