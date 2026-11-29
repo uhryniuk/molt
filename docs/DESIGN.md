@@ -297,7 +297,7 @@ molt follows the layout and tooling of
 | Tests | `tests/unit`, `tests/functional`, `tests/e2e` with markers, branch coverage (`coverage run -m pytest`) ★ plus invariant tags, design drift tests, and `tests/integration` (real docker + a kind cluster in CI) |
 | Commands | `Makefile`: `check`, `test`, `lint`, `fmt` ★ `make check` is the one gate |
 | CI | GitHub Actions on ubuntu and macos ★ plus a job without jc installed (proves I9) |
-| Release | python-semantic-release, conventional commits ★ PyPI trusted publishing (no API token) |
+| Release | python-semantic-release, conventional commits ★ GitHub releases with the wheel and sdist attached (no PyPI) |
 | Examples | `examples/<name>/__main__.py` plus `test_<name>.py` beside it, using `molt_fake` (the docs for "how do I test this"); real runs in e2e/integration |
 | License | GPL-3.0 (from the GitHub repo) |
 
@@ -420,6 +420,9 @@ api = m.host("docker://api")                 # docker/podman/kubectl exec too
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-29: Release to GitHub, not PyPI.** Install from the tag
+  (`uv add git+https://github.com/uhryniuk/molt@vX.Y.Z`) or the release's wheel;
+  no publisher accounts or tokens to manage.
 - **2026-11-29: `Result.table()` by gutters (spike T043, T044).** Columns are
   positions blank on every line, anchored to header words; a segment with no
   header joins its left neighbour, and an all-empty segment one space after a

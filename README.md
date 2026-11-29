@@ -11,10 +11,12 @@ parallel runs, column-output parsing, ssh / docker / kubectl remotes with sudo
 and file transfer, and test fakes, in one small library.
 
 ```sh
-uv add python-molt  # or: pip install python-molt
+uv add git+https://github.com/uhryniuk/molt@v0.1.0
+# or: pip install git+https://github.com/uhryniuk/molt@v0.1.0
 ```
 
-Python 3.14+, Linux and macOS. Zero dependencies.
+Python 3.14+, Linux and macOS. Zero dependencies. Wheels are attached to each
+[GitHub release](https://github.com/uhryniuk/molt/releases).
 
 ## Quickstart
 

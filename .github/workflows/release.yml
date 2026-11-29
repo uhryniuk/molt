@@ -2,16 +2,10 @@ name: release
 
 # Manual: Actions -> release -> Run workflow. semantic-release reads the
 # conventional commits since the last tag, bumps pyproject.toml, updates
-# CHANGELOG.md, tags vX.Y.Z and creates a GitHub release; the publish job then
-# uploads the same artifacts to PyPI (or TestPyPI) via trusted publishing.
+# CHANGELOG.md, tags vX.Y.Z and creates a GitHub release with the wheel and
+# sdist attached. Nothing goes to PyPI.
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: Where to publish
-        type: choice
-        options: [testpypi, pypi]
-        default: testpypi
 
 permissions:
   contents: read
@@ -51,29 +45,8 @@ jobs:
         run: semantic-release version
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: GitHub release
+      - name: attach wheel and sdist to the GitHub release
         if: steps.release.outputs.released == 'true'
         run: semantic-release publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: steps.release.outputs.released == 'true'
-        with:
-          name: dist
-          path: dist/
-
-  publish:
-    needs: release
-    if: needs.release.outputs.released == 'true'
-    runs-on: ubuntu-latest
-    environment: ${{ inputs.target }}
-    permissions:
-      id-token: write  # trusted publishing: no API token stored anywhere
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: dist
-          path: dist/
-      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
-        with:
-          repository-url: ${{ inputs.target == 'testpypi' && 'https://test.pypi.org/legacy/' || 'https://upload.pypi.org/legacy/' }}
