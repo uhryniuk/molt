@@ -39,29 +39,6 @@ def test_json():
     assert make_result('{"a": [1, 2]}').json() == {"a": [1, 2]}
 
 
-@inv("I9")
-def test_parse_with_jc():
-    pytest.importorskip("jc")
-    rows = make_result("127.0.0.1 localhost\n").parse("hosts")
-    assert rows[0]["ip"] == "127.0.0.1"
-
-
-@inv("I9")
-def test_parse_defaults_to_command_name():
-    pytest.importorskip("jc")
-    rows = make_result("A=1\nB=2\n", args=("/usr/bin/env",)).parse()
-    assert rows == [{"name": "A", "value": "1"}, {"name": "B", "value": "2"}]
-
-
-@inv("I9")
-def test_parse_without_jc_explains(monkeypatch):
-    import sys
-
-    monkeypatch.setitem(sys.modules, "jc", None)
-    with pytest.raises(ImportError, match="structured"):
-        make_result("x").parse("hosts")
-
-
 def test_result_is_exported():
     assert molt.Result is type(make_result())
 

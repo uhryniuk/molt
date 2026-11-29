@@ -8,10 +8,9 @@ nothing to quote and nothing to inject.
 
 ```sh
 uv add python-molt                  # or: pip install python-molt
-uv add 'python-molt[structured]'    # optional: Result.parse() via jc
 ```
 
-Python 3.14+, Linux and macOS.
+Python 3.14+, Linux and macOS. Zero dependencies.
 
 ## Quickstart
 

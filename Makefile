@@ -4,7 +4,7 @@
 check: fmt-check lint types test
 
 sync:
-	uv sync --all-extras
+	uv sync
 
 fmt:
 	uv run ruff format .
