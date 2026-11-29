@@ -7,6 +7,8 @@ from dataclasses import dataclass
 
 from pysh.result import Result
 
+Stdin = str | bytes | Result | None
+
 
 class CommandNotFound(AttributeError):
     """Raised when a name does not resolve to an executable on $PATH."""
@@ -21,24 +23,50 @@ def _flag(key: str, value: object) -> list[str]:
     return [opt, str(value)]
 
 
+def _arg(a: object) -> str:
+    return os.fspath(a) if isinstance(a, os.PathLike) else str(a)
+
+
 @dataclass(frozen=True, slots=True)
 class Command:
+    """An executable on $PATH, optionally with pre-bound arguments.
+
+    pysh.ls("-la")           # run now
+    pysh.grep["py"]          # bind args, don't run (use on the right of |)
+    pysh.ls() | pysh.grep["py"]
+    """
+
     name: str
     path: str
+    bound: tuple[str, ...] = ()
 
-    def __call__(self, *args: object, _check: bool = False, **flags: object) -> Result:
-        argv = [self.path]
+    def __getitem__(self, args: object) -> Command:
+        if not isinstance(args, tuple):
+            args = (args,)
+        return Command(self.name, self.path, self.bound + tuple(_arg(a) for a in args))
+
+    def __call__(
+        self, *args: object, _in: Stdin = None, _check: bool = False, **flags: object
+    ) -> Result:
+        argv = [self.path, *self.bound]
         for key, value in flags.items():
             argv += _flag(key, value)
-        argv += [os.fspath(a) if isinstance(a, os.PathLike) else str(a) for a in args]
-        proc = subprocess.run(argv, capture_output=True, text=True, check=False)
+        argv += [_arg(a) for a in args]
+
+        if isinstance(_in, Result):
+            _in = _in.stdout
+        if isinstance(_in, bytes):
+            _in = _in.decode()
+
+        proc = subprocess.run(argv, input=_in, capture_output=True, text=True, check=False)
         result = Result(tuple(argv), proc.returncode, proc.stdout, proc.stderr)
         if _check and not result.ok:
             raise subprocess.CalledProcessError(proc.returncode, argv, proc.stdout, proc.stderr)
         return result
 
     def __repr__(self) -> str:
-        return f"<pysh.Command {self.name} -> {self.path}>"
+        bound = "".join(f" {a}" for a in self.bound)
+        return f"<pysh.Command {self.name}{bound} -> {self.path}>"
 
 
 def resolve(name: str) -> Command:
