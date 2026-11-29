@@ -24,12 +24,14 @@ print(crashing)
 
 print(pods.table(columns=["name", "ready", "status", "restarts", "age"])[0])
 
-# Real tools work the same way:
-print(sorted(m.ps("-A", "-o", "pid,comm").table()[0]))
+# Real tools work the same way. Headers can differ between systems (ps says COMM on
+# macOS, COMMAND on Linux), so name the columns yourself when that matters:
+first = m.ps("-A", "-o", "pid,comm").table(columns=["pid", "command"])[0]
+print(sorted(first), first["pid"].isdigit())
 
 # Output:
 # api-7f9c Running 0
 # worker-2b1 CrashLoopBackOff 7 (2m ago)
 # ['worker-2b1']
 # {'name': 'api-7f9c', 'ready': '1/1', 'status': 'Running', 'restarts': '0', 'age': '3d'}
-# ['COMM', 'PID']
+# ['command', 'pid'] True
