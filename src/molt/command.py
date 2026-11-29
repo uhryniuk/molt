@@ -5,7 +5,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 
-from pysh.result import Result
+from molt.result import Result
 
 Stdin = str | bytes | Result | None
 
@@ -32,9 +32,9 @@ def _arg(a: object) -> str:
 class Command:
     """An executable on $PATH, optionally with pre-bound arguments.
 
-    pysh.ls("-la")           # run now
-    pysh.grep["py"]          # bind args, don't run (use on the right of |)
-    pysh.ls() | pysh.grep["py"]
+    molt.ls("-la")           # run now
+    molt.grep["py"]          # bind args, don't run (use on the right of |)
+    molt.ls() | molt.grep["py"]
     """
 
     name: str
@@ -62,7 +62,7 @@ class Command:
         _check: raise CalledProcessError on non-zero exit.
         """
         if reserved := [k for k in flags if k.startswith("_")]:
-            raise TypeError(f"unknown pysh option(s): {', '.join(reserved)}")
+            raise TypeError(f"unknown molt option(s): {', '.join(reserved)}")
         argv = [self.path, *self.bound]
         for key, value in flags.items():
             argv += _flag(key, value)
@@ -96,12 +96,12 @@ class Command:
 
     def __repr__(self) -> str:
         bound = "".join(f" {a}" for a in self.bound)
-        return f"<pysh.Command {self.name}{bound} -> {self.path}>"
+        return f"<molt.Command {self.name}{bound} -> {self.path}>"
 
 
 def resolve(name: str, *, exact: bool = False) -> Command:
     # Python identifiers can't contain '-', so try `foo_bar` then `foo-bar`
-    # (unless exact, as with pysh["name"]).
+    # (unless exact, as with molt["name"]).
     candidates = (name,) if exact else (name, name.replace("_", "-"))
     for candidate in candidates:
         path = shutil.which(candidate)

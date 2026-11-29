@@ -1,7 +1,7 @@
 [project]
-name = "pysh"
+name = "python-molt"
 version = "0.1.0"
-description = "Every executable on $PATH as a Python attribute."
+description = "Every executable on $PATH as a Python object, composed with operators."
 readme = "README.md"
 authors = [
     { name = "uhryniuk", email = "duhry99@gmail.com" }
@@ -15,6 +15,9 @@ structured = ["jc>=1.25"]
 [build-system]
 requires = ["uv_build>=0.12.21,<0.13.0"]
 build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "molt"
 
 [dependency-groups]
 dev = [

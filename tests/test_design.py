@@ -4,15 +4,15 @@ import ast
 import re
 from pathlib import Path
 
-import pysh
-from pysh import _builtins
+import molt
+from molt import _builtins
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 DESIGN = ROOT / "docs" / "DESIGN.md"
 TESTS = ROOT / "tests"
-STUB = ROOT / "src" / "pysh" / "__init__.pyi"
+STUB = ROOT / "src" / "molt" / "__init__.pyi"
 
 
 def design_invariants() -> set[str]:
@@ -67,7 +67,7 @@ def stub_public_names() -> set[str]:
 
 
 def runtime_public_names() -> set[str]:
-    return {n for n in pysh.__all__ if not n.startswith("__")} | set(_builtins.SHADOWED)
+    return {n for n in molt.__all__ if not n.startswith("__")} | set(_builtins.SHADOWED)
 
 
 
@@ -77,7 +77,7 @@ def runtime_public_names() -> set[str]:
 def test_stub_matches_runtime_public_api():
     assert stub_public_names() == runtime_public_names()
     for name in stub_public_names():
-        assert getattr(pysh, name) is not None
+        assert getattr(molt, name) is not None
 
 
 @pytest.mark.invariant("I10")
@@ -88,4 +88,4 @@ def test_stub_all_matches_runtime_all():
         for n in tree.body
         if isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "__all__" for t in n.targets)
     )
-    assert sorted(stub_all) == sorted(pysh.__all__)
+    assert sorted(stub_all) == sorted(molt.__all__)

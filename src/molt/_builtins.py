@@ -1,4 +1,4 @@
-"""In-process builtins, exposed as ``pysh.__builtin__``.
+"""In-process builtins, exposed as ``molt.__builtin__``.
 
 These mirror shell builtins that can't work as subprocesses (cd, export)
 plus a few introspection helpers.
@@ -49,6 +49,6 @@ def path_executables() -> list[str]:
 
 
 # Builtins that can't work as subprocesses (they mutate this process), so
-# `pysh.<name>` resolves to them instead of anything on $PATH.
+# `molt.<name>` resolves to them instead of anything on $PATH.
 # (macOS ships a no-op /usr/bin/cd, for example.)
 SHADOWED: dict[str, Callable[..., object]] = {"cd": cd, "export": export}

@@ -1,4 +1,4 @@
-# pysh implementation plan
+# molt implementation plan
 
 Status: **proposed, awaiting sign-off.** Design contract: [DESIGN.md](DESIGN.md).
 Tickets: [`docs/tickets/`](tickets/), one file per ticket.
@@ -53,19 +53,19 @@ Make the repo safe to move fast in.
 - **T003** CI on GitHub Actions *(blocked: needs a GitHub remote)*
 - **T004** Bug: non-UTF-8 output raises `UnicodeDecodeError`
 
-**Exit:** a single command runs the whole quality gate; binary output can't crash pysh.
+**Exit:** a single command runs the whole quality gate; binary output can't crash molt.
 
 ### M1 Arguments and subcommands
 Fix the biggest everyday paper cut: subcommand CLIs (git, docker, kubectl, uv).
 - **T005** Spike: argument ordering and subcommand syntax
-- **T006** Subcommand access, `pysh.git.status(short=True)`
-- **T007** Typed exact lookup `pysh.cmd("name")`
+- **T006** Subcommand access, `molt.git.status(short=True)`
+- **T007** Typed exact lookup `molt.cmd("name")`
 
 **Exit:** `git`/`docker`/`uv`-style CLIs work naturally with flags; every lookup
-form type-checks (except the known `pysh[...]` gap).
+form type-checks (except the known `molt[...]` gap).
 
 ### M2 Process context
-Control where commands run, and pysh's defaults, without global mutation.
+Control where commands run, and molt's defaults, without global mutation.
 - **T008** Per-call `_cwd=` / `_env=`
 - **T009** Spike: scoped defaults mechanism (contextvars vs. module config)
 - **T010** Scoped `cd` / `env` context managers
@@ -89,7 +89,7 @@ decision.
 - **T017** README and usage docs
 - **T018** Release v0.1.0
 
-**Exit:** `uv add <name>` installs pysh from PyPI.
+**Exit:** `uv add <name>` installs molt from PyPI.
 
 ## Open questions for sign-off
 

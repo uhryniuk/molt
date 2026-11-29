@@ -1,4 +1,4 @@
-# pysh design
+# molt design
 
 Status: living document. Every behavioural change either fits the invariants
 below or changes them **in this file, in the same commit** (see
@@ -6,7 +6,7 @@ below or changes them **in this file, in the same commit** (see
 
 ## 1. Core feature
 
-> Every executable on `$PATH` is an attribute of the `pysh` module. Calling it
+> Every executable on `$PATH` is an attribute of the `molt` module. Calling it
 > runs the program with no shell in between and returns a plain `Result`.
 
 That's the whole product. Everything else (pipes, builtins, structured output)
@@ -14,13 +14,13 @@ exists to make that one idea ergonomic, and is judged by whether it keeps the
 core simple and predictable.
 
 ```python
-import pysh
+import molt
 
-pysh.git["status"](short=True)              # git status --short (see T005)
-pysh.ls() | pysh.grep["py"] | pysh.wc["-l"] # eager, buffered pipes
-pysh.cd("/tmp")                             # in-process builtin
-pysh["python3.12"]("-V")                    # names that aren't identifiers
-pysh.ps("aux").parse()                      # structured rows via jc (optional)
+molt.git["status"](short=True)              # git status --short (see T005)
+molt.ls() | molt.grep["py"] | molt.wc["-l"] # eager, buffered pipes
+molt.cd("/tmp")                             # in-process builtin
+molt["python3.12"]("-V")                    # names that aren't identifiers
+molt.ps("aux").parse()                      # structured rows via jc (optional)
 ```
 
 ### Non-goals (for now)
@@ -40,9 +40,9 @@ with the IDs it verifies (`@pytest.mark.invariant("I3")`).
 unknown ID.
 
 ### I1 Resolution
-`pysh.<name>` looks up `$PATH` via `shutil.which` **at access time** (no cache,
+`molt.<name>` looks up `$PATH` via `shutil.which` **at access time** (no cache,
 so `PATH` changes take effect immediately). If `name` isn't found, `name` with
-`_` → `-` is tried. `pysh["name"]` looks up the exact name only. A miss raises
+`_` → `-` is tried. `molt["name"]` looks up the exact name only. A miss raises
 `CommandNotFound` (an `AttributeError`, so `hasattr` works). Dunder names never
 resolve to commands.
 
@@ -71,7 +71,7 @@ exclusive.
 Keyword arguments become flags, placed before positional arguments:
 `x=True → -x`, `n=5 → -n 5`, `color="auto" → --color=auto`,
 `dry_run=True → --dry-run`, `False`/`None` → omitted. Keywords starting with
-`_` are **reserved for pysh options**. Unknown ones raise `TypeError`, and they
+`_` are **reserved for molt options**. Unknown ones raise `TypeError`, and they
 are never passed to the program.
 
 ### I7 Pipes
@@ -80,9 +80,9 @@ and returns a new `Result`. `Result | Result` raises `TypeError` explaining to
 use `cmd[...]`, because the right side already ran without input.
 
 ### I8 Builtins
-All builtins live in `pysh.__builtin__`. Only builtins that **must** run
+All builtins live in `molt.__builtin__`. Only builtins that **must** run
 in-process (they mutate this process: `cd`, `export`) shadow `$PATH` at
-`pysh.<name>` and `pysh["name"]`. Everything else (`pwd`, `env`, `which`) still
+`molt.<name>` and `molt["name"]`. Everything else (`pwd`, `env`, `which`) still
 resolves to the real executable.
 
 ### I9 Structured output is opt-in
@@ -91,21 +91,21 @@ the optional `jc` extra, defaulting to the command's name. The core package has
 **zero runtime dependencies**.
 
 ### I10 Types match runtime
-`src/pysh/__init__.pyi` declares the full public API. Type checkers can't
-express `pysh["name"]`, which is a known gap.
+`src/molt/__init__.pyi` declares the full public API. Type checkers can't
+express `molt["name"]`, which is a known gap.
 
 ## 3. Architecture
 
 ```
-src/pysh/
-  __init__.py   module __getattr__/__dir__, _PyshModule (for pysh[...]), exports
+src/molt/
+  __init__.py   module __getattr__/__dir__, _MoltModule (for molt[...]), exports
   __init__.pyi  type stub: the public API as type checkers see it
   command.py    Command (bind, call, flag mapping), resolve()
   result.py     Result (text, ok, lines, json, parse, | operator)
   _builtins.py  cd, pwd, export, env, which, path_executables, SHADOWED
 ```
 
-The flow is `pysh.x` → `resolve()` → `Command` → `__call__` → `subprocess.run`
+The flow is `molt.x` → `resolve()` → `Command` → `__call__` → `subprocess.run`
 → `Result`. All process execution goes through `Command.__call__`. There is no
 second code path.
 
@@ -123,15 +123,15 @@ second code path.
 | [bitfield/script](https://github.com/bitfield/script) | Go | method chains re-implementing grep/head | in-process | error state | Same pipe feel, but without calling real programs. Not our model. |
 | [nushell](https://www.nushell.sh/) / [PowerShell](https://www.nushell.sh/book/coming_from_powershell.html) | shells | native | tables / .NET objects | | The structured-output ideal. jc (I9) is our cheap approximation. |
 
-### What this suggests for pysh
+### What this suggests for molt
 
 1. **Strict errors are the norm.** sh, plumbum, duct, os-lib and xshell all
    raise by default, and we deliberately don't (I4). Keep `_check`, and
-   consider a module-level default (`pysh.config.check = True`) rather than
+   consider a module-level default (`molt.config.check = True`) rather than
    flipping the invariant.
 2. **Per-call `_cwd` / `_env`** (sh, os-lib, xshell) are cheap and avoid the
    global mutation of `cd`. They're the top candidate for the next feature.
-3. **Scoped directory and env changes**: `with pysh.cd("/tmp"):` restoring the
+3. **Scoped directory and env changes**: `with molt.cd("/tmp"):` restoring the
    previous directory on exit (xshell's `push_dir`, plumbum's `local.cwd`).
 4. **Streaming as a separate API**: if needed, add an explicit lazy pipeline
    type (duct/plumbum style) rather than making `Command()` lazy and breaking I3.
@@ -151,7 +151,7 @@ Tests live in `tests/` and are tagged with invariant IDs.
 | I5 | `cat()` doesn't block (devnull); `_in` with str, bytes, Result; `_tty` captures nothing and output reaches the fd; `_in`+`_tty` → `ValueError` |
 | I6 | `_flag` table; flags placed before positionals; unknown `_kw` → `TypeError` |
 | I7 | multi-stage pipe; `Result \| Result` → `TypeError` mentioning brackets |
-| I8 | `pysh.cd is __builtin__.cd`; `pysh["cd"]` too; `pysh.pwd` is a `Command` (not shadowed); `cd` changes cwd |
+| I8 | `molt.cd is __builtin__.cd`; `molt["cd"]` too; `molt.pwd` is a `Command` (not shadowed); `cd` changes cwd |
 | I9 | `.json()`; `.parse()` with jc (skipped if jc missing); `pyproject` core deps empty |
 | I10 | stub's public names == runtime's public names; mypy clean on `src tests` |
 
@@ -181,16 +181,16 @@ Newest first. One line per decision, plus a reason.
 
 - **2026-11-28: Reserve `_`-prefixed kwargs (I6).** A typo like `_chek=True`
   used to reach the program as `---chek`. This matches sh's convention.
-- **2026-11-28: Type stub; `pysh[...]` stays untyped (I10).** mypy and pyright
+- **2026-11-28: Type stub; `molt[...]` stays untyped (I10).** mypy and pyright
   can't index modules even with a stub `__getitem__` (verified).
-- **2026-11-28: `pysh["name"]` exact lookup (I1),** via a `ModuleType` subclass.
+- **2026-11-28: `molt["name"]` exact lookup (I1),** via a `ModuleType` subclass.
 - **2026-11-28: Only `cd`/`export` shadow PATH (I8).** They can't work as
   subprocesses, and macOS ships a no-op `/usr/bin/cd`.
 - **2026-11-28: `--flag=value` for long options; `-x value` for short (I6).**
   Some tools reject `--flag value`, and nearly all reject `-n=5`.
 - **2026-11-28: stdin defaults to `/dev/null`; `_tty` for interactive use (I5).**
 - **2026-11-28: Eager, buffered pipes with `[]` binding (I3, I7).** It's
-  predictable (`pysh.rm(x)` always runs), at the cost of streaming.
+  predictable (`molt.rm(x)` always runs), at the cost of streaming.
 - **2026-11-28: Non-zero exit returns `Result`, doesn't raise (I4).**
 - **2026-11-28: Library only; Python ≥ 3.14; jc as an optional extra.**
 
@@ -201,7 +201,7 @@ Superseded by [PLAN.md](PLAN.md) and `docs/tickets/`. Summary:
 
 1. Per-call `_cwd=` / `_env=` (I5 extension).
 2. `cd` as a context manager that restores the old directory on exit.
-3. Typed exact lookup `pysh.cmd("name")` to cover the I10 gap.
+3. Typed exact lookup `molt.cmd("name")` to cover the I10 gap.
 4. `_out=` file/callback redirection.
 5. CI (GitHub Actions: pytest + mypy + pyright on 3.14).
 6. Maybe: explicit streaming pipeline API (would need a new invariant).

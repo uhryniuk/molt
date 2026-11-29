@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from pysh.command import Command
+    from molt.command import Command
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,7 +34,7 @@ class Result:
         return json.loads(self.stdout)
 
     def parse(self, parser: str | None = None) -> Any:
-        """Parse stdout into structured data with `jc` (pip install 'pysh[structured]').
+        """Parse stdout into structured data with `jc` (pip install 'molt[structured]').
 
         `parser` defaults to the command name, e.g. "ps", "df", "dig".
         Pass it explicitly for subcommands/files: "git_log", "hosts", ...
@@ -42,18 +42,18 @@ class Result:
         try:
             import jc
         except ImportError as e:
-            raise ImportError("Result.parse() needs jc: uv add 'pysh[structured]'") from e
+            raise ImportError("Result.parse() needs jc: uv add 'molt[structured]'") from e
         return jc.parse(parser or self.command.replace("-", "_"), self.stdout, quiet=True)
 
     def __or__(self, other: Command) -> Result:
-        from pysh.command import Command
+        from molt.command import Command
 
         if isinstance(other, Command):
             return other(_in=self)
         if isinstance(other, Result):
             raise TypeError(
                 "right side of | already ran; bind args with brackets instead: "
-                f"... | pysh.{other.command}[...]"
+                f"... | molt.{other.command}[...]"
             )
         return NotImplemented
 
