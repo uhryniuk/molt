@@ -408,12 +408,18 @@ api = m.host("docker://api")                 # docker/podman/kubectl exec too
 | Pipelines | Each stage runs on the target; data between stages flows through this machine (one transport process per stage). |
 | Fakes, dry run, trace | All show the target-side command and `[host]`; `Call.host` records the target. Secrets are redacted in the forwarded string's display. |
 | Groups | `m.hosts(...)` returns a `Group`; calling a command on it runs every host concurrently (`jobs`) and returns a `GroupResult` (host to Result; `.ok`, `.failed`, prefixed `str()`). A group never stops halfway, since interrupting a fleet mid-change is worse; `_check` raises `GroupError` listing every failed host afterwards (as Fabric does). |
+| Files | `host.put(local, remote, mode=)` / `host.get(remote, local, recursive=)`, plus group versions (`get` defaults to `"{host}/"`). Built from molt commands (`cat > path`, `tar` piped over the transport), so they work for every transport, are byte-exact, and show up in fakes, dry run and trace. `put` and `get` are the only non-command attributes on a Host. |
 | Known limits | Killing a local ssh doesn't always stop the remote process without a pty (`_tty`); the ssh command line (and so any secret in it) is visible in local `ps`. |
 
 ## 10. Decision log
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-29: put/get from molt's own pieces (T040).** `cat`/`tar` over the
+  transport instead of scp/`docker cp`/`kubectl cp`: one code path for every
+  transport, nothing extra installed, and fakes and dry run see it. Local
+  stages bake `_remote=None` so they stay local inside `m.remote()`. Dry run
+  creates no local directories.
 - **2026-11-29: Host groups (T039).** Built on the same `_fan_out` engine as
   `parallel()`, but never fail-fast: a half-deployed fleet is the worst outcome.
   `GroupError` lists every failed host with its last stderr line.
