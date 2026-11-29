@@ -22,9 +22,11 @@ LAYERS = ("unit", "functional", "e2e", "integration")
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     for item in items:
-        rel = Path(item.path).relative_to(TESTS)
-        if rel.parts[0] in LAYERS:
-            item.add_marker(getattr(pytest.mark, rel.parts[0]))
+        path = Path(item.path)
+        if path.is_relative_to(ROOT / "examples"):
+            item.add_marker(pytest.mark.unit)  # example tests fake every command: no processes
+        elif path.is_relative_to(TESTS) and (layer := path.relative_to(TESTS).parts[0]) in LAYERS:
+            item.add_marker(getattr(pytest.mark, layer))
 
 
 @pytest.fixture
