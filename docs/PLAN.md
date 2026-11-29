@@ -1,100 +1,100 @@
 # molt implementation plan
 
-Status: **proposed, awaiting sign-off.** Design contract: [DESIGN.md](DESIGN.md).
-Tickets: [`docs/tickets/`](tickets/), one file per ticket.
+Status: **final draft.** Design contract: [DESIGN.md](DESIGN.md).
+Tickets: [`docs/tickets/`](tickets/), one file per ticket. They may be mirrored
+to GitHub Issues, but the files stay the source of truth.
 
 ## How the plan is organized
 
-- **Milestones** (M0–M4) are shippable checkpoints with exit criteria. A
-  milestone is done when all its tickets are `done` and its exit criteria hold.
+- **Milestones** (M0–M6) are shippable checkpoints with exit criteria.
 - **Tickets** are numbered in dependency order: a ticket only depends on
-  lower-numbered tickets, so working through them in order is always valid.
-  Tickets in the same milestone without a dependency between them can be done
-  in parallel.
-- **Spikes** are time-boxed investigations. They produce a decision (a decision
-  log entry in DESIGN.md, plus any invariant changes) rather than shippable
-  code, and they gate the features that depend on them. A spike may conclude
-  "don't build it", which closes or rescopes its dependent tickets.
-- `tests/test_plan.py` checks that the ticket files are well formed. Every
-  `depends_on` must name an existing, lower-numbered ticket, and milestones and
-  invariant IDs must be real.
+  lower-numbered tickets, so taking them in order is always valid. Tickets
+  without a dependency between them can be done in parallel.
+- **Spikes** are time-boxed investigations. They produce a decision (a
+  decision log entry in DESIGN.md, plus any invariant changes) and rescope the
+  tickets that depend on them. A spike may conclude "don't build it".
+- `tests/test_plan.py` enforces the structure: dependencies exist, are
+  lower-numbered and are never in a later milestone, and a `done` ticket has
+  only `done` dependencies.
 
 ### Ticket workflow
 
 1. Pick the lowest-numbered `todo` ticket whose dependencies are `done`.
-2. Set `status: in-progress`. Implement it, with tests tagged by invariant.
-3. If the change alters behaviour covered by an invariant, update DESIGN.md
-   and the decision log in the same commit (commit prefix `design:`).
-4. Gate: `uv run pytest && uv run mypy src tests` (from T002 onward, `scripts/check`).
-5. Set `status: done` and commit with the ticket ID in the message: `T008: per-call _cwd/_env`.
+2. Set `status: in-progress`, then implement it with tests tagged by invariant.
+3. If an invariant changes, update DESIGN.md and its decision log in the same
+   commit, and add a `Design-Change: I<n>` footer.
+4. Gate: `make check` (from T003; until then `uv run pytest && uv run mypy src tests`).
+5. Set `status: done`. Use a conventional commit with the ticket as scope:
+   `feat(T014): per-call _cwd/_env`.
 
 ## Dependency graph
 
 ```
-M0 Foundation        001 ─┬─ 002 ── 003
-                          └─ 004 ───────────────────────────┐
-M1 Args & subcmds    001 ── 005 ── 006                      │
-                     001 ── 007                             │
-M2 Process context   001 ── 008 ── 009 ─┬─ 010              │
-                                        └─ 011              │
-                     001 ── 012                             │
-M3 Output & stream   004 ── 013 ── 014 ── 015 ◄─────────────┘
-M4 Release           016
-                     006,007,010,011,012,013 ── 017
-                     003,016,017 ── 018
+M0 Foundation        T001 ✓ ── T002 ✓ ─┬─ T003 ── T004
+                                       └─ T005
+M1 Lookup & args     T002 ── T006 ── T007
+                     T002 ── T008
+M2 Operators         T005 ── T009
+                     T006, T009 ── T010 ─┬─ T011  redirection operators
+                                         ├─ T012  Result protocol
+                                         └─ T013  conditional chaining
+M3 Process context   T002 ── T014 ── T015 ─┬─ T016  scoped cd/env (+ @ if T010 accepts it)
+                                           └─ T017  configurable defaults
+                     T002 ── T018
+M4 Streaming         T009, T010 ── T019 ── T020   (not required for v0.1.0)
+M5 Docs              T007 T008 T011 T012 T013 T016 T017 T018 ── T021
+M6 Release           T004 ── T022 ── T023 ◄── T021
 ```
 
 ## Milestones
 
 ### M0 Foundation
-Make the repo safe to move fast in.
 - **T001** Design doc and invariant drift checks *(done)*
-- **T002** Ruff lint/format and a single `scripts/check` gate
-- **T003** CI on GitHub Actions *(blocked: needs a GitHub remote)*
-- **T004** Bug: non-UTF-8 output raises `UnicodeDecodeError`
+- **T002** Rename to molt / `python-molt` *(done)*
+- **T003** Tooling at armature parity, plus improvements
+- **T004** CI on GitHub Actions
+- **T005** Bug: non-UTF-8 output raises `UnicodeDecodeError`
 
-**Exit:** a single command runs the whole quality gate; binary output can't crash molt.
+**Exit:** `make check` is the single gate, CI is green on Linux and macOS, and
+binary output can't crash molt.
 
-### M1 Arguments and subcommands
-Fix the biggest everyday paper cut: subcommand CLIs (git, docker, kubectl, uv).
-- **T005** Spike: argument ordering and subcommand syntax
-- **T006** Subcommand access, `molt.git.status(short=True)`
-- **T007** Typed exact lookup `molt.cmd("name")`
+### M1 Lookup and arguments
+- **T006** Spike: argument ordering and subcommand syntax
+- **T007** Subcommand access, `molt.git.status(short=True)`
+- **T008** Typed exact lookup, `molt.cmd("name")`
 
-**Exit:** `git`/`docker`/`uv`-style CLIs work naturally with flags; every lookup
-form type-checks (except the known `molt[...]` gap).
+**Exit:** git/docker/uv-style CLIs work naturally, and every lookup form type-checks.
 
-### M2 Process context
-Control where commands run, and molt's defaults, without global mutation.
-- **T008** Per-call `_cwd=` / `_env=`
-- **T009** Spike: scoped defaults mechanism (contextvars vs. module config)
-- **T010** Scoped `cd` / `env` context managers
-- **T011** Configurable defaults (for example, `check=True` for a block)
-- **T012** `_timeout=`
+### M2 Operators
+- **T009** Redirection options `_out=` / `_err=` / `_in=Path`, the explicit spellings
+- **T010** Spike: operator algebra
+- **T011** Redirection operators (`>`, `>>`, `<`)
+- **T012** Result protocol (iteration, `in`, and the rest of the dunder surface)
+- **T013** Conditional chaining (`&` and friends)
 
-**Exit:** a script can run commands in another directory or env, or with strict
-errors, without affecting the rest of the process.
+**Exit:** every row of the DESIGN.md §2 operator table is shipped or explicitly
+rejected, everything type-checks, and I11 holds.
 
-### M3 Output control and streaming
-Handle large or long-running output.
-- **T013** `_out=` / `_err=` redirection (file path, file object, callback)
-- **T014** Spike: streaming pipelines
-- **T015** Streaming pipeline API *(conditional on T014's outcome)*
+### M3 Process context
+- **T014** Per-call `_cwd=` / `_env=`
+- **T015** Spike: scoped defaults mechanism
+- **T016** Scoped `cd` / `env` (and `@` cwd binding, if T010 accepts it)
+- **T017** Configurable defaults (`with molt.options(check=True)`)
+- **T018** `_timeout=`
 
-**Exit:** large output doesn't need to fit in memory; T014 has a documented
-decision.
+**Exit:** a script can run commands with a different directory, env or
+strictness without affecting the rest of the process.
 
-### M4 Release
-- **T016** Spike: distribution name and versioning
-- **T017** README and usage docs
-- **T018** Release v0.1.0
+### M4 Streaming (gated by spike)
+- **T019** Spike: streaming pipelines
+- **T020** Streaming pipeline API *(conditional)*
 
-**Exit:** `uv add <name>` installs molt from PyPI.
+### M5 Docs
+- **T021** README, examples and docs, with executed code samples. The README
+  stays short and is only rewritten here, once the features have landed.
 
-## Open questions for sign-off
+### M6 Release
+- **T022** Release pipeline (semantic-release + PyPI trusted publishing)
+- **T023** Release v0.1.0
 
-1. **Tickets as files vs. GitHub Issues.** Files work offline and are checked by
-   tests. If you create a GitHub repo, I can mirror them to Issues and Milestones
-   with `gh`, using the files as the source of truth.
-2. **Is M3 in scope for v0.1?** If not, T018 could move ahead of it.
-3. **Is Python ≥ 3.14 still OK for a public release?** It limits adoption (T016).
+**Exit:** `uv add python-molt` works.

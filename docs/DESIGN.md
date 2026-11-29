@@ -1,38 +1,95 @@
 # molt design
 
-Status: living document. Every behavioural change either fits the invariants
-below or changes them **in this file, in the same commit** (see
-[Keeping code and design in sync](#keeping-code-and-design-in-sync)).
+> A python sheds its shell.
+
+**molt** turns every executable on `$PATH` into a Python object, composed with
+operators. It's distributed as `python-molt` and imported as `molt`.
+
+Status: **final draft**. This is a living document. Every behavioural change
+either fits the invariants below or changes them **in this file, in the same
+commit** (see [§7](#7-keeping-code-and-design-in-sync)).
 
 ## 1. Core feature
 
 > Every executable on `$PATH` is an attribute of the `molt` module. Calling it
 > runs the program with no shell in between and returns a plain `Result`.
+> Operators compose commands the way a shell would, without a shell.
 
-That's the whole product. Everything else (pipes, builtins, structured output)
-exists to make that one idea ergonomic, and is judged by whether it keeps the
-core simple and predictable.
+Everything else (pipes, redirection, builtins, structured output) exists to
+make that idea pleasant to write in Python. It's judged by whether it keeps
+the core simple and predictable.
 
 ```python
 import molt
 
-molt.git["status"](short=True)              # git status --short (see T005)
-molt.ls() | molt.grep["py"] | molt.wc["-l"] # eager, buffered pipes
-molt.cd("/tmp")                             # in-process builtin
-molt["python3.12"]("-V")                    # names that aren't identifiers
-molt.ps("aux").parse()                      # structured rows via jc (optional)
+molt.git["status"](short=True)               # git status --short (T006 makes this molt.git.status(short=True))
+molt.ls() | molt.grep["py"] | molt.wc["-l"]  # pipes: eager and buffered
+molt.cd("/tmp")                              # in-process builtin
+molt["python3.12"]("-V")                     # names that aren't identifiers
+molt.ps("aux").parse()                       # structured rows via jc (optional)
 ```
 
-### Non-goals (for now)
+### Non-goals
 
 - **Being a shell.** No REPL, no script runner, no shell-syntax parsing (xonsh
   covers that).
-- **Streaming or concurrent pipelines.** Pipes are buffered (see I7). If we need
-  `yes | head`, we'll add a separate, explicit API rather than make calls lazy.
-- **Async, bytes output, Windows.**
+- **Async, bytes-typed output, Windows.**
 - **Re-implementing coreutils in Python** (bitfield/script, dax builtins).
+- **Implicit laziness.** Streaming, if it lands (T019), is an explicit,
+  separate API.
 
-## 2. Invariants
+## 2. Operators
+
+Operator overloading is molt's primary interface, not decoration. Two rules
+keep it coherent (see I11):
+
+1. **An operator never creates a third kind of object.** It either *runs
+   now* and returns a `Result`, or *binds* and returns an inert `Command`.
+2. **Every operator is sugar for an explicit spelling** (an `_option`, a
+   method or a builtin). The explicit spelling is what gets documented and
+   type-checked first.
+
+### Shipped
+
+| Expression | Meaning | Explicit spelling | Returns |
+|---|---|---|---|
+| `cmd(*args, **flags)` | run | n/a | `Result` |
+| `cmd[a, b]` | bind args (inert) | n/a | `Command` |
+| `result \| cmd` | pipe stdout → stdin | `cmd(_in=result)` | `Result` |
+| `bool(result)` | exit status 0? | `result.ok` | `bool` |
+| `str(result)` | stdout | `result.stdout` | `str` |
+| `molt["name"]` | exact lookup | `molt.cmd("name")` (T008) | `Command` |
+
+### Proposed (decided by the operator spike, T010)
+
+| Expression | Candidate meaning | Explicit spelling |
+|---|---|---|
+| `cmd.sub` | bind subcommand (T006) | `cmd["sub"]` |
+| `result > "f"` / `result >> "f"` | write / append stdout to a file | `_out=` (T009) |
+| `cmd < "f"` | run with a file as stdin | `_in=Path("f")` (T009) |
+| `cmd @ "dir"` | bind working directory | `_cwd=` (T014) |
+| `result & cmd` | `&&`: run cmd only if result ok | `result.then(cmd)` |
+| `for line in result`, `"x" in result` | iterate lines, substring test | `.lines()`, `in result.stdout` |
+| `cmd \| cmd` | lazy streaming pipeline (only if T019 says go) | `molt.pipe(...)` |
+
+### Known hazards the spike must resolve
+
+- **Precedence.** Python binds `>>`/`<<` and `&` **tighter** than `|`, and
+  comparisons (`<`, `>`) **looser**:
+  - `a() | b > "f"` → `(a() | b) > "f"`. Good, that reads like a shell.
+  - `a() | b >> "f"` → `a() | (b >> "f")`. So `>>` must also work on an inert
+    `Command`, as a binding.
+  - `a() & b | c` → `(a() & b) | c`. Good.
+- **Chained comparisons.** `cmd < "in" > "out"` becomes
+  `(cmd < "in") and ("in" > "out")`, a silent string comparison. This needs
+  parentheses, a lint, or the combination has to be avoided.
+- **`||` has no operator.** `|` is taken by pipes and `or` can't be
+  overloaded, so we'd use a method (`result.otherwise(cmd)`) or skip it.
+- **Typing.** Every operator must type-check precisely in mypy and pyright
+  (I10). That rules out signatures that depend on the runtime type of the
+  right-hand operand, unless they use overloads.
+
+## 3. Invariants
 
 These are the design contract. Each has an ID, and every test is tagged
 with the IDs it verifies (`@pytest.mark.invariant("I3")`).
@@ -72,7 +129,7 @@ Keyword arguments become flags, placed before positional arguments:
 `x=True → -x`, `n=5 → -n 5`, `color="auto" → --color=auto`,
 `dry_run=True → --dry-run`, `False`/`None` → omitted. Keywords starting with
 `_` are **reserved for molt options**. Unknown ones raise `TypeError`, and they
-are never passed to the program.
+are never passed to the program. (Flag placement is under review in T006.)
 
 ### I7 Pipes
 `Result | Command` runs the command with the left side's stdout as stdin
@@ -91,94 +148,92 @@ the optional `jc` extra, defaulting to the command's name. The core package has
 **zero runtime dependencies**.
 
 ### I10 Types match runtime
-`src/molt/__init__.pyi` declares the full public API. Type checkers can't
-express `molt["name"]`, which is a known gap.
+`src/molt/__init__.pyi` declares the full public API, and every operator
+type-checks precisely. Type checkers can't express `molt["name"]`, which is a
+known gap covered by `molt.cmd()` (T008).
 
-## 3. Architecture
+### I11 Operators are sugar
+Every operator either runs now (→ `Result`) or binds (→ inert `Command`), and
+each one has an explicit, non-operator spelling with identical behaviour (§2).
+
+## 4. Architecture
 
 ```
 src/molt/
   __init__.py   module __getattr__/__dir__, _MoltModule (for molt[...]), exports
   __init__.pyi  type stub: the public API as type checkers see it
-  command.py    Command (bind, call, flag mapping), resolve()
-  result.py     Result (text, ok, lines, json, parse, | operator)
+  command.py    Command (bind, call, flag mapping), resolve(); the only place processes start
+  result.py     Result (text, ok, lines, json, parse, operators)
   _builtins.py  cd, pwd, export, env, which, path_executables, SHADOWED
 ```
 
-The flow is `molt.x` → `resolve()` → `Command` → `__call__` → `subprocess.run`
-→ `Result`. All process execution goes through `Command.__call__`. There is no
-second code path.
+The flow is `molt.x` → `resolve()` → `Command` → `__call__` → `subprocess` →
+`Result`. All process execution goes through `command.py`. There is no second
+code path.
 
-## 4. Prior art
+## 5. Project conventions (based on armature)
+
+molt follows the layout and tooling of
+[armature](https://github.com/uhryniuk/armature), with the improvements marked ★.
+
+| Area | Convention |
+|---|---|
+| Naming | distribution `python-molt`, import `molt`, `__version__` read from `importlib.metadata` |
+| Python | `>=3.14` |
+| Dependencies | zero at runtime; jc as the `structured` extra. ★ Dev tools in uv `[dependency-groups]`, not published extras |
+| Lint | ruff, with armature's rule set (`I F COM N W E UP PLE PLW ANN G D B904`, google docstrings) ★ plus `B SIM RUF PT` |
+| Types | mypy `strict` ★ plus pyright strict, a `.pyi` stub, and stub-parity tests |
+| Tests | `tests/unit`, `tests/functional`, `tests/e2e` with markers, pytest-cov ★ plus invariant tags and design/plan drift tests |
+| Commands | `Makefile`: `check`, `test`, `lint`, `fmt` ★ `make check` is the one gate |
+| CI | GitHub Actions on ubuntu and macos ★ plus a job without jc installed (proves I9) |
+| Release | python-semantic-release, conventional commits ★ PyPI trusted publishing (no API token) |
+| Examples | `examples/<name>/__main__.py`, exercised by e2e tests |
+| License | GPL-3.0 (from the GitHub repo) |
+
+## 6. Prior art
 
 | Project | Lang | How commands are reached | Pipes | Errors | Notes / what we take |
 |---|---|---|---|---|---|
 | [sh](https://sh.readthedocs.io/) | Py | `sh.ls()` dynamic `$PATH` lookup | `_in=` composition, sequential by default | raises on non-zero | Closest relative. `_`-prefixed special kwargs (we copy), `.bake()` for binding, `_out` callbacks for streaming. |
-| [plumbum](https://plumbum.readthedocs.io/en/latest/local_commands.html) | Py | `local["ls"]`, `from plumbum.cmd import ls` | `ls["-l"] \| grep[".py"]`, lazy until called | raises | We copied `[]` binding. Its pipelines are lazy; ours are eager (I3). Also has `BG`, `TEE`, `FG` modifiers. |
-| [xonsh](https://xon.sh/tutorial.html) | Py | full shell; unknown names run as subprocesses | real shell pipes | `$RAISE_SUBPROC_ERROR` | A language, not a library. Out of scope (non-goal). |
-| [zx](https://github.com/google/zx) / [dax](https://github.com/dsherret/dax) / Bun `$` | JS/TS | `` $`cmd ${arg}` `` template strings | shell syntax, streaming | raises | They parse shell strings and must auto-escape. Our argv-only model avoids that (I2). dax ships cross-platform builtins. |
-| [duct](https://docs.rs/duct) | Rust (+Py port) | `cmd!("ls")` expressions | real concurrent pipes | strict on non-zero | Separates *building* an expression from *running* it. That's the model if we ever add streaming. |
-| [xshell](https://docs.rs/xshell) | Rust | `cmd!(sh, "...")` | none (defers to duct) | raises | A `Shell` object owns cwd and env. This is the argument for scoped `cd`/env instead of mutating the process. |
-| [os-lib](https://docs.scala-lang.org/toolkit/os-run-process.html) | Scala | `os.proc(...).call()` / `.spawn()` | via spawn | raises by default (`check=true`) | Per-call `cwd`, `env`. A clean split between blocking and background. |
-| [bitfield/script](https://github.com/bitfield/script) | Go | method chains re-implementing grep/head | in-process | error state | Same pipe feel, but without calling real programs. Not our model. |
+| [plumbum](https://plumbum.readthedocs.io/en/latest/local_commands.html) | Py | `local["ls"]`, `from plumbum.cmd import ls` | `ls["-l"] \| grep[".py"]`, lazy until called | raises | The operator-heavy precedent: `[]`, `\|`, `>`, `<`, `>>`, `& BG`. Lazy; we're eager (I3). |
+| [xonsh](https://xon.sh/tutorial.html) | Py | full shell; unknown names run as subprocesses | real shell pipes | `$RAISE_SUBPROC_ERROR` | A language, not a library. Non-goal. |
+| [zx](https://github.com/google/zx) / [dax](https://github.com/dsherret/dax) / Bun `$` | JS/TS | `` $`cmd ${arg}` `` template strings | shell syntax, streaming | raises | They parse shell strings and must auto-escape. Our argv-only model avoids that (I2). |
+| [duct](https://docs.rs/duct) | Rust (+Py port) | `cmd!("ls")` expressions | real concurrent pipes | strict on non-zero | Separates *building* an expression from *running* it. The model for T019. |
+| [xshell](https://docs.rs/xshell) | Rust | `cmd!(sh, "...")` | none (defers to duct) | raises | A `Shell` object owns cwd and env, which is the case for scoped `cd`/env (T015). |
+| [os-lib](https://docs.scala-lang.org/toolkit/os-run-process.html) | Scala | `os.proc(...).call()` / `.spawn()` | via spawn | raises by default | Per-call `cwd`, `env` (T014). |
+| [bitfield/script](https://github.com/bitfield/script) | Go | method chains re-implementing grep/head | in-process | error state | Same pipe feel without real programs. Not our model. |
 | [nushell](https://www.nushell.sh/) / [PowerShell](https://www.nushell.sh/book/coming_from_powershell.html) | shells | native | tables / .NET objects | | The structured-output ideal. jc (I9) is our cheap approximation. |
 
-### What this suggests for molt
+## 7. Keeping code and design in sync
 
-1. **Strict errors are the norm.** sh, plumbum, duct, os-lib and xshell all
-   raise by default, and we deliberately don't (I4). Keep `_check`, and
-   consider a module-level default (`molt.config.check = True`) rather than
-   flipping the invariant.
-2. **Per-call `_cwd` / `_env`** (sh, os-lib, xshell) are cheap and avoid the
-   global mutation of `cd`. They're the top candidate for the next feature.
-3. **Scoped directory and env changes**: `with molt.cd("/tmp"):` restoring the
-   previous directory on exit (xshell's `push_dir`, plumbum's `local.cwd`).
-4. **Streaming as a separate API**: if needed, add an explicit lazy pipeline
-   type (duct/plumbum style) rather than making `Command()` lazy and breaking I3.
-5. **Output redirection**: `_out="file"` / a callback (sh), for big outputs
-   that shouldn't be buffered in memory.
-
-## 5. Test plan
-
-Tests live in `tests/` and are tagged with invariant IDs.
-
-| ID | Must cover |
-|---|---|
-| I1 | attribute lookup; `_`→`-` fallback; `[]` exact (no fallback); miss → `CommandNotFound`; `hasattr` false on miss; PATH changes picked up without restart; dunders don't resolve |
-| I2 | shell metacharacters (`$HOME`, `*`, `;`, `` ` ``) are passed literally |
-| I3 | `[]` doesn't execute (use a command with a side effect, e.g. `touch`); call returns `Result` |
-| I4 | non-zero → `Result` with `.ok` False and `bool()` False; `_check=True` raises `CalledProcessError` |
-| I5 | `cat()` doesn't block (devnull); `_in` with str, bytes, Result; `_tty` captures nothing and output reaches the fd; `_in`+`_tty` → `ValueError` |
-| I6 | `_flag` table; flags placed before positionals; unknown `_kw` → `TypeError` |
-| I7 | multi-stage pipe; `Result \| Result` → `TypeError` mentioning brackets |
-| I8 | `molt.cd is __builtin__.cd`; `molt["cd"]` too; `molt.pwd` is a `Command` (not shadowed); `cd` changes cwd |
-| I9 | `.json()`; `.parse()` with jc (skipped if jc missing); `pyproject` core deps empty |
-| I10 | stub's public names == runtime's public names; mypy clean on `src tests` |
-
-Tests that change process state (`cd`, `export`, PATH) must use `monkeypatch`
-so they can't leak into other tests.
-
-## 6. Keeping code and design in sync
-
-Drift is caught mechanically where possible and by review elsewhere:
-
-1. **Invariant traceability** (`tests/test_design.py`): parses the `### I<n>`
-   headings in this file and the `invariant(...)` markers in `tests/`. It fails
-   if an invariant has no test, or a test cites an invariant that doesn't exist.
-   Removing or renumbering an invariant forces you to update tests, and vice versa.
-2. **Stub parity** (I10 tests + `mypy src tests`): the public API can't change
+1. **Invariant traceability** (`tests/test_design.py`): every `### I<n>`
+   heading needs at least one tagged test, and tests may only cite existing IDs.
+2. **Plan integrity** (`tests/test_plan.py`): tickets are well formed,
+   dependencies exist and are lower-numbered, milestones never go backwards,
+   and a `done` ticket has only `done` dependencies.
+3. **Stub parity** (I10 tests + mypy/pyright): the public API can't change
    without the `.pyi` changing too.
-3. **Single execution path**: a test asserts `subprocess.run` is referenced only
-   in `command.py`, so new features can't bypass I2/I5/I6.
-4. **Design-change rule**: a change that breaks an invariant must, in the same
-   commit, edit the invariant here and add an entry to the decision log below.
-   Commit messages for such changes start with `design:`.
-5. **Pre-commit gate**: `uv run pytest && uv run mypy src tests` (CI later).
+4. **Single execution path**: a test asserts processes are only started from
+   `command.py`, so new features can't bypass I2/I5/I6.
+5. **Design-change rule**: a commit that changes an invariant must also update
+   this file and the decision log, and carry a `Design-Change: I<n>` footer.
+   Commits use conventional-commit types (which semantic-release reads) with
+   the ticket as scope: `feat(T014): per-call _cwd/_env`.
+6. **Gate**: `make check` (from T003; until then `uv run pytest && uv run mypy src tests`).
 
-## 7. Decision log
+## 8. Decision log
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-28: Operators are the primary interface; new invariant I11.**
+  The user prefers operator-driven APIs. I11 keeps every operator either
+  "run" or "bind", with an explicit equivalent.
+- **2026-11-28: Conventions follow armature, with improvements (§5).**
+- **2026-11-28: Name is molt, distributed as `python-molt`.** Every short bare
+  name is taken on PyPI, and this matches armature's `python-armature`.
+- **2026-11-28: GPL-3.0 license and `github.com/uhryniuk/molt` as origin.**
+- **2026-11-28: Tickets live in `docs/tickets/`; mirrored to GitHub Issues
+  once the remote exists.**
 - **2026-11-28: Reserve `_`-prefixed kwargs (I6).** A typo like `_chek=True`
   used to reach the program as `---chek`. This matches sh's convention.
 - **2026-11-28: Type stub; `molt[...]` stays untyped (I10).** mypy and pyright
@@ -193,15 +248,3 @@ Newest first. One line per decision, plus a reason.
   predictable (`molt.rm(x)` always runs), at the cost of streaming.
 - **2026-11-28: Non-zero exit returns `Result`, doesn't raise (I4).**
 - **2026-11-28: Library only; Python ≥ 3.14; jc as an optional extra.**
-
-## 8. Roadmap
-
-Superseded by [PLAN.md](PLAN.md) and `docs/tickets/`. Summary:
-
-
-1. Per-call `_cwd=` / `_env=` (I5 extension).
-2. `cd` as a context manager that restores the old directory on exit.
-3. Typed exact lookup `molt.cmd("name")` to cover the I10 gap.
-4. `_out=` file/callback redirection.
-5. CI (GitHub Actions: pytest + mypy + pyright on 3.14).
-6. Maybe: explicit streaming pipeline API (would need a new invariant).

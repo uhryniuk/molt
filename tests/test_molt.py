@@ -239,3 +239,24 @@ def test_subprocess_only_used_in_command_module():
     }
     assert users == {"command.py"}
 
+
+
+# I11 Operators are sugar ---------------------------------------------------------
+
+
+@inv("I11")
+def test_pipe_operator_equals_explicit_in():
+    left = molt.printf("b\\na\\n")
+    piped = left | molt.sort
+    explicit = molt.sort(_in=left)
+    assert (piped.args, piped.stdout, piped.returncode) == (
+        explicit.args,
+        explicit.stdout,
+        explicit.returncode,
+    )
+
+
+@inv("I11")
+def test_operators_return_result_or_inert_command():
+    assert isinstance(molt.grep["x"], molt.Command)
+    assert isinstance(molt.echo("x") | molt.cat, molt.Result)
