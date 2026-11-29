@@ -249,6 +249,7 @@ src/molt/
   command.py    Command, Pipeline, pipe(), stream(), bake(), resolve(); the only place processes start
   result.py     Result (text, ok, lines, json, parse, save, operators)
   _options.py   options() scopes, precedence merge (I12)
+  _helpers.py   glob() and require(): in-process helpers; require probes through Command
   testing.py    fake(): rules, replies, recorded calls; plugs into _execute()/resolve() (§8)
   _builtins.py  cd, pwd, export, env, which, path_executables, SHADOWED
 ```
@@ -367,6 +368,12 @@ Guaranteed by invariant I13 and checked by `tests/functional/test_parity.py`.
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-29: `m.glob`, `m.require` (T031, T032).** glob resolves relative to
+  the scoped `options(cwd=)` so it agrees with where commands run, and raises on
+  no match (bash's `failglob`), since a silent empty list would make `m.rm(*[])`
+  do something surprising. require reports every problem at once, compares
+  versions zero-padded (`1.0 == 1`), and its probes go through Command, so fakes
+  and dry run apply.
 - **2026-11-29: Trace mode (T030).** Printed *after* each command, so it can show
   duration and exit status. It shares `_render()` with dry run. The stdlib
   `logging` hook is free when unused (it checks `isEnabledFor` first).

@@ -8,6 +8,10 @@
 from molt import _builtins as __builtin__
 from molt._builtins import cd as cd
 from molt._builtins import export as export
+from molt._helpers import MissingToolError as MissingToolError
+from molt._helpers import NoMatchError as NoMatchError
+from molt._helpers import glob as glob
+from molt._helpers import require as require
 from molt._options import options as options
 from molt.command import STDOUT as STDOUT
 from molt.command import Command as Command
@@ -23,13 +27,17 @@ __all__ = [
     "STDOUT",
     "Command",
     "CommandNotFoundError",
+    "MissingToolError",
+    "NoMatchError",
     "Pipeline",
     "Result",
     "__builtin__",
     "bake",
     "cmd",
+    "glob",
     "options",
     "pipe",
+    "require",
     "stream",
 ]
 
