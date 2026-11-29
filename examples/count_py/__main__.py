@@ -1,6 +1,9 @@
 """Count the Python files under a directory, and their lines.
 
-python -m examples.count_py [DIR]
+    python -m examples.count_py [DIR]
+
+Shows: bound args with [], a streaming pipeline, iterating lines, and
+exit codes as data.
 """
 
 import sys
@@ -9,14 +12,15 @@ import molt
 
 
 def main(root: str = ".") -> int:
-    found = molt.find(root, "-name", "*.py", "-not", "-path", "*/.venv/*")
-    if not found:
+    find_py = molt.find[root, "-name", "*.py", "-not", "-path", "*/.venv/*"]
+
+    found = find_py()
+    if not found:  # a Result is falsy when the command failed
         print(found.stderr, end="", file=sys.stderr)
         return found.returncode
 
-    files = found.lines()
-    lines = sum(len((molt.cat(f)).lines()) for f in files)
-    count = (found | molt.wc["-l"]).stdout.strip()
+    count = (find_py | molt.wc["-l"])().stdout.strip()  # find | wc -l, run concurrently
+    lines = sum(len(molt.cat(path).lines()) for path in found)  # iterate a Result's lines
     print(f"{count} python files, {lines} lines in {root}")
     return 0
 

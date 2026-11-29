@@ -280,13 +280,16 @@ molt follows the layout and tooling of
    validated with `uv run pytest docs/tickets`.
 3. **Stub parity** (I10 tests + mypy/pyright): the public API can't change
    without the `.pyi` changing too.
-4. **Single execution path**: a test asserts processes are only started from
+4. **Docs execute**: every ```python block in README.md runs in order in
+   `tests/e2e/test_readme.py`, and every script in `examples/` has an e2e test,
+   so the docs can't describe an API that doesn't exist.
+5. **Single execution path**: a test asserts processes are only started from
    `command.py`, so new features can't bypass I2/I5/I6.
-5. **Design-change rule**: a commit that changes an invariant must also update
+6. **Design-change rule**: a commit that changes an invariant must also update
    this file and the decision log, and carry a `Design-Change: I<n>` footer.
    Commits use conventional-commit types (which semantic-release reads) with
    the ticket as scope: `feat(T014): per-call _cwd/_env`.
-6. **Gate**: `make check` runs exactly what CI runs (`.github/workflows/ci.yml`): ruff
+7. **Gate**: `make check` runs exactly what CI runs (`.github/workflows/ci.yml`): ruff
    format/lint, mypy and pyright strict, and pytest on Linux and macOS, plus a job
    without jc. Every change lands through a PR with green CI.
 
