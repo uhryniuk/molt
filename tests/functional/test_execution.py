@@ -120,3 +120,23 @@ def test_pipe_operator_equals_explicit_in():
     piped = left | molt.sort
     explicit = molt.sort(_in=left)
     assert (piped.args, piped.stdout, piped.returncode) == (explicit.args, explicit.stdout, explicit.returncode)
+
+
+@inv("I5")
+def test_non_utf8_output_does_not_raise():
+    r = molt.printf("\\377\\376ok")  # octal escapes: BSD printf has no \x
+    assert r.ok
+    assert r.stdout_bytes == b"\xff\xfeok"
+    assert r.stdout.endswith("ok")
+
+
+@inv("I5", "I7")
+def test_binary_survives_pipe():
+    payload = bytes(range(256))
+    r = molt.cat(_in=payload) | molt.cat
+    assert r.stdout_bytes == payload
+
+
+@inv("I5")
+def test_non_utf8_stdin_bytes():
+    assert molt.wc["-c"](_in=b"\xff\xfe").stdout.strip() == "2"
