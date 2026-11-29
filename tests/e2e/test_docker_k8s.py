@@ -67,7 +67,9 @@ def test_docker_smoke_daemon_down(run_example, docker, monkeypatch):
 
 
 def test_docker_smoke_without_docker(run_example, monkeypatch, tmp_path):
-    monkeypatch.setenv("PATH", "/usr/bin:/bin")  # no docker here
+    empty = tmp_path / "empty-path"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))  # CI runners ship a real /usr/bin/docker
     r = run_example("docker_smoke")
     assert r.returncode == 1
     assert "isn't installed" in r.stderr
