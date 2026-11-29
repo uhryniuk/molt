@@ -70,3 +70,15 @@ def test_options_apply_to_tty(tmp_path, capfd):
     r = molt.pwd(_tty=True, _cwd=tmp_path)
     assert r.ok
     assert Path(capfd.readouterr().out.strip()).resolve() == tmp_path.resolve()
+
+
+def test_fake_allow_runs_real_programs():
+    from molt.testing import fake
+
+    with fake() as sh:
+        sh.allow("printf", "sort")
+        sh.on("uniq").calls(lambda c: "".join(dict.fromkeys(c.stdin.splitlines(True))))
+        r = (molt.printf["b\\na\\nb\\n"] | molt.sort | molt.uniq)()
+    assert r.lines() == ["a", "b"]
+    assert [c.program for c in sh.calls] == ["printf", "sort", "uniq"]
+    assert sh.calls[1].stdin == "b\na\nb\n"

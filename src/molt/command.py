@@ -16,7 +16,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import IO, Any, Final, cast
+from typing import IO, Any, Final, Protocol, cast
 
 from molt._options import OPTION_NAMES, current, freeze_env, merge
 from molt.result import Result, decode, encode
@@ -134,6 +134,7 @@ class _Proc:
 
     cwd: str | os.PathLike[str] | None = None
     env: dict[str, str] | None = None  # the full environment, or None to inherit
+    overrides: tuple[tuple[str, str | None], ...] = ()  # just the _env layers, for test fakes
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,8 +164,71 @@ def _stage(argv: list[str], o: Mapping[str, object]) -> _Stage:
         _Proc(
             cwd=cast("str | os.PathLike[str] | None", o.get("_cwd")),
             env=_environment(cast("Mapping[str, str | None] | None", o.get("_env"))),
+            overrides=freeze_env(o["_env"]) if o.get("_env") is not None else (),
         ),
     )
+
+
+class _Backend(Protocol):
+    """What ``molt.testing.fake()`` plugs in: the one seam for tests (DESIGN.md §8)."""
+
+    def which(self, name: str) -> str | None: ...
+
+    def run(
+        self,
+        stages: list[_Stage],
+        stdin: int | IO[Any],
+        data: bytes | None,
+        timeout: float | None,
+        *,
+        tty: bool,
+    ) -> tuple[int, bytes, bytes]: ...
+
+
+_backend: _Backend | None = None  # process-wide, so threads in a script see the fake too
+
+
+def set_backend(backend: _Backend | None) -> _Backend | None:
+    """Install a backend (None restores real processes); returns the previous one."""
+    global _backend  # deliberately process-wide, see _Backend
+    previous, _backend = _backend, backend
+    return previous
+
+
+def run_buffered(stage: _Stage, data: bytes, timeout: float | None) -> tuple[int, bytes, bytes]:
+    """Run one real process with buffered I/O: for programs a test fake allows."""
+    proc = subprocess.run(
+        stage.argv,
+        input=data,
+        capture_output=True,
+        cwd=stage.proc.cwd,
+        env=stage.proc.env,
+        timeout=timeout,
+        check=False,
+    )
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+def _deliver(out: _Stream, err: _Stream, out_bytes: bytes, err_bytes: bytes) -> tuple[bytes, bytes]:
+    """Route finished output to the planned sinks, as the OS would for a real process.
+
+    Returns what is left for capture and write-back, exactly like the real paths.
+    """
+    if err.target == subprocess.STDOUT:
+        out_bytes, err_bytes = out_bytes + err_bytes, b""
+    remaining: list[bytes] = []
+    for stream, raw in ((out, out_bytes), (err, err_bytes)):
+        if stream.callback is not None:
+            for line in raw.splitlines(keepends=True):
+                stream.callback(decode(line).removesuffix("\n"))
+            remaining.append(b"")
+        elif not isinstance(stream.target, int):
+            _write_back(stream.target, raw)
+            stream.target.flush()
+            remaining.append(b"")
+        else:
+            remaining.append(raw)
+    return remaining[0], remaining[1]
 
 
 OnStart = Callable[[list["subprocess.Popen[bytes]"]], object]
@@ -174,9 +238,13 @@ def _execute(stages: list[_Stage], o: Mapping[str, object], on_start: OnStart | 
     """Run one or more stages connected by OS pipes; the single execution path (I2)."""
     timeout = cast("float | None", o.get("_timeout"))
     last = stages[-1]
+    backend = _backend
     if o.get("_tty"):
         if len(stages) > 1 or any(o.get(k) is not None for k in ("_in", "_out", "_err")):
             raise ValueError("_tty is mutually exclusive with _in, _out, _err and pipelines")
+        if backend is not None:
+            returncode = backend.run(stages, subprocess.DEVNULL, None, timeout, tty=True)[0]
+            return _checked(Result(last.argv, returncode, "", "", captured=False), o)
         returncode = subprocess.run(
             last.argv,
             cwd=last.proc.cwd,
@@ -191,7 +259,10 @@ def _execute(stages: list[_Stage], o: Mapping[str, object], on_start: OnStart | 
             append = bool(o.get("_append"))
             out = _plan_sink(cast("Sink", o.get("_out")), append=append, stack=stack, err=False)
             err = _plan_sink(cast("Sink", o.get("_err")), append=append, stack=stack, err=True)
-            if len(stages) == 1 and out.callback is None and err.callback is None and on_start is None:
+            if backend is not None:
+                returncode, out_bytes, err_bytes = backend.run(stages, stdin, data, timeout, tty=False)
+                out_bytes, err_bytes = _deliver(out, err, out_bytes, err_bytes)
+            elif len(stages) == 1 and out.callback is None and err.callback is None and on_start is None:
                 proc = subprocess.run(
                     last.argv,
                     stdin=None if data is not None else stdin,
@@ -216,6 +287,10 @@ def _execute(stages: list[_Stage], o: Mapping[str, object], on_start: OnStart | 
                 decode(err_bytes) if err.captured else "",
                 captured=out.captured,
             )
+    return _checked(result, o)
+
+
+def _checked(result: Result, o: Mapping[str, object]) -> Result:
     if o.get("_check") and not result.ok:
         raise subprocess.CalledProcessError(result.returncode, list(result.args), result.stdout, result.stderr)
     return result
@@ -683,7 +758,7 @@ def resolve(name: str, *, exact: bool = False) -> Command:
     """
     candidates = (name,) if exact else (name, name.replace("_", "-"))
     for candidate in candidates:
-        path = shutil.which(candidate)
+        path = _backend.which(candidate) if _backend is not None else shutil.which(candidate)
         if path:
             return Command(candidate, path)
     raise CommandNotFoundError(f"no executable named {name!r} on $PATH")

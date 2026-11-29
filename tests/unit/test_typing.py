@@ -11,6 +11,7 @@ import pytest
 
 import molt
 from molt._options import Scope
+from molt.testing import Call, Fake, Rule, fake
 
 inv = pytest.mark.invariant
 
@@ -50,3 +51,13 @@ def test_public_api_types(tmp_path: object, monkeypatch: pytest.MonkeyPatch) -> 
         assert_type(here, molt.__builtin__.DirChange)
     with molt.export(MOLT_TYPING="1") as change:
         assert_type(change, molt.__builtin__.EnvChange)
+
+
+@inv("I10")
+def test_testing_api_types() -> None:
+    with fake(assert_all_called=False) as sh:
+        assert_type(sh, Fake)
+        assert_type(sh.on("git", "status", short=True).returns("x"), Rule)
+        assert_type(sh.on("git").fails(2).then.calls(lambda call: call.stdin), Rule)
+        assert_type(sh.called("git"), list[Call])
+        assert_type(sh.calls, list[Call])
