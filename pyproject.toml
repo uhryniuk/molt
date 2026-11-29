@@ -44,7 +44,7 @@ test = ["pytest>=9.2", "coverage>=7.10", "pytest-xdist>=3.8"]
 default-groups = ["dev", "test"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "examples"]
+testpaths = ["tests", "examples", "src/molt/examples"]
 addopts = "--strict-markers -q"
 markers = [
     "invariant(*ids): design invariant(s) from docs/DESIGN.md this test verifies",
@@ -59,6 +59,7 @@ markers = [
 # molt_fake plugin entry point, before any pytest plugin could start coverage.
 source = ["molt"]
 branch = true
+omit = ["*/molt/examples/*/*"]  # the examples run as scripts; tests check their output instead
 
 [tool.coverage.report]
 show_missing = true
@@ -87,6 +88,7 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["D", "ANN"]
 "examples/**" = ["D", "ANN"]
+"src/molt/examples/*/**" = ["D", "ANN"]
 "docs/**" = ["D", "ANN"]
 "*.pyi" = ["D"]
 
@@ -101,13 +103,14 @@ warn_return_any = true
 files = ["src", "tests", "examples"]
 
 [[tool.mypy.overrides]]
-module = ["tests.*", "examples.*"]
+module = ["tests.*", "examples.*", "molt.examples.*.*"]
 disallow_untyped_defs = false
 disallow_incomplete_defs = false
 disallow_untyped_calls = false
 
 [tool.pyright]
 include = ["src", "tests/unit/test_typing.py"]
+exclude = ["src/molt/examples/*/**"]  # scripts for people to read; mypy checks them
 typeCheckingMode = "strict"
 pythonVersion = "3.14"
 reportIncompleteStub = false  # module __getattr__ is the whole point (I1)

@@ -158,6 +158,19 @@ it's tested with `molt_fake` and previewed with dry run.
 ### M10 Tables
 - **T043** Spike: parsing table output (a corpus from real tools), then **T044** `Result.table()`
 
+### M11 Examples
+One small, runnable example per feature, shipped inside the package so people
+and agents find them where molt is installed (`python -m molt.examples`).
+Go-style: each file ends with a `# Output:` block that tests compare against.
+Its `Covers:` header names the features it shows, and a test fails if any
+option, public name, operator or testing API is covered by no example.
+
+- **T045** Catalog: example format, runner, `python -m molt.examples`, coverage test
+- **T046** `basics/` · **T047** `options/` · **T048** `toolkit/` · **T049** `remote/` · **T050** `testing/`
+- **T051** Move the scripts in `examples/` to `molt/examples/recipes/`
+- **T052** `See:` pointers in docstrings, generated index, `llms.txt`, `AGENTS.md`; coverage complete
+- **T053** Release v0.3.0
+
 ## Releasing
 
 Actions → **release** → Run workflow. The version comes from conventional
