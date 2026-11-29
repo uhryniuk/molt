@@ -1,8 +1,8 @@
 # molt implementation plan
 
 Status: **final draft.** Design contract: [DESIGN.md](DESIGN.md).
-Tickets: [`docs/tickets/`](tickets/), one file per ticket. They may be mirrored
-to GitHub Issues, but the files stay the source of truth.
+Tickets live locally in `docs/tickets/` (gitignored, one file per ticket)
+and are not part of the repo. This file is the public summary.
 
 ## How the plan is organized
 
@@ -13,9 +13,9 @@ to GitHub Issues, but the files stay the source of truth.
 - **Spikes** are time-boxed investigations. They produce a decision (a
   decision log entry in DESIGN.md, plus any invariant changes) and rescope the
   tickets that depend on them. A spike may conclude "don't build it".
-- `tests/test_plan.py` enforces the structure: dependencies exist, are
-  lower-numbered and are never in a later milestone, and a `done` ticket has
-  only `done` dependencies.
+- `uv run pytest docs/tickets` validates the local tickets: dependencies
+  exist, are lower-numbered and are never in a later milestone, and a `done`
+  ticket has only `done` dependencies.
 
 ### Ticket workflow
 

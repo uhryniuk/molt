@@ -208,9 +208,8 @@ molt follows the layout and tooling of
 
 1. **Invariant traceability** (`tests/test_design.py`): every `### I<n>`
    heading needs at least one tagged test, and tests may only cite existing IDs.
-2. **Plan integrity** (`tests/test_plan.py`): tickets are well formed,
-   dependencies exist and are lower-numbered, milestones never go backwards,
-   and a `done` ticket has only `done` dependencies.
+2. **Plan integrity**: the local tickets (gitignored, see PLAN.md) are
+   validated with `uv run pytest docs/tickets`.
 3. **Stub parity** (I10 tests + mypy/pyright): the public API can't change
    without the `.pyi` changing too.
 4. **Single execution path**: a test asserts processes are only started from
@@ -232,8 +231,8 @@ Newest first. One line per decision, plus a reason.
 - **2026-11-28: Name is molt, distributed as `python-molt`.** Every short bare
   name is taken on PyPI, and this matches armature's `python-armature`.
 - **2026-11-28: GPL-3.0 license and `github.com/uhryniuk/molt` as origin.**
-- **2026-11-28: Tickets live in `docs/tickets/`; mirrored to GitHub Issues
-  once the remote exists.**
+- **2026-11-28: Tickets are local only (`docs/tickets/`, gitignored).** The
+  repo carries the design, the plan summary and the library; tickets are clutter.
 - **2026-11-28: Reserve `_`-prefixed kwargs (I6).** A typo like `_chek=True`
   used to reach the program as `---chek`. This matches sh's convention.
 - **2026-11-28: Type stub; `molt[...]` stays untyped (I10).** mypy and pyright

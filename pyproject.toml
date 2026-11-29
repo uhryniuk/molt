@@ -26,5 +26,6 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
+testpaths = ["tests"]
 addopts = "--strict-markers"
 markers = ["invariant(*ids): design invariant(s) from docs/DESIGN.md this test verifies"]
