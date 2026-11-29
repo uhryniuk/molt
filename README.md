@@ -111,7 +111,7 @@ or pod. Arguments are quoted for the remote shell, so nothing is injected:
 ```python
 with m.remote("deploy@web1"):                # ssh; also "docker://api", "kubectl://pod?namespace=prod"
     m.git.pull(_cwd="/srv/app")
-    m.systemctl.restart("api")
+    m.systemctl.restart("api", _sudo=True)    # sudo -n -- systemctl restart api
 
 web = m.host("web1")                         # or a handle: web.df("-h")
 web.put("dist/app.tar.gz", "/srv/releases/")  # files or directories, any transport

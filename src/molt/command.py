@@ -176,10 +176,8 @@ class _Stage:
     remote_cwd: str | None = None  # remote: cwd on the target
 
 
-def _environment(overrides: Mapping[str, str | None] | None) -> dict[str, str] | None:
+def _environment(overrides: Mapping[str, str | None]) -> dict[str, str]:
     """Merge ``_env`` over os.environ; a None value removes the variable."""
-    if overrides is None:
-        return None
     env = dict(os.environ)
     for key, value in overrides.items():
         if value is None:
@@ -189,8 +187,26 @@ def _environment(overrides: Mapping[str, str | None] | None) -> dict[str, str] |
     return env
 
 
+def _sudo_words(sudo: object, *, tty: bool) -> list[str]:
+    """``sudo -n [-u user] --``; ``-n`` (never prompt) unless the terminal is attached."""
+    words = ["sudo"] if tty else ["sudo", "-n"]
+    if isinstance(sudo, str):
+        words += ["-u", sudo]
+    return [*words, "--"]
+
+
 def _stage(argv: list[str], o: Mapping[str, object]) -> _Stage:
     overrides = freeze_env(o["_env"]) if o.get("_env") is not None else ()
+    if sudo := o.get("_sudo"):
+        # sudo resets the environment, so _env must travel inside it: sudo -- env K=V cmd
+        unset = [w for k, v in overrides if v is None for w in ("-u", k)]
+        env = ["env", *unset, *(f"{k}={v}" for k, v in overrides if v is not None)] if overrides else []
+        prefix = [*_sudo_words(sudo, tty=bool(o.get("_tty"))), *env]
+        view: tuple[str, ...] | None = (*prefix, Path(argv[0]).name, *argv[1:])  # shown by name
+        argv = [*prefix, *argv]
+        overrides = ()
+    else:
+        view = None
     if (target := o.get("_remote")) is not None:
         from molt.remote import transport
 
@@ -203,9 +219,10 @@ def _stage(argv: list[str], o: Mapping[str, object]) -> _Stage:
         tuple(argv),
         _Proc(
             cwd=cast("str | os.PathLike[str] | None", o.get("_cwd")),
-            env=_environment(cast("Mapping[str, str | None] | None", o.get("_env"))),
-            overrides=freeze_env(o["_env"]) if o.get("_env") is not None else (),
+            env=_environment(dict(overrides)) if overrides else None,
+            overrides=overrides,
         ),
+        view,
     )
 
 
@@ -645,6 +662,7 @@ class Command:
         _trace: bool | None = None,
         _retry: int | Retry | None = None,
         _remote: object = None,
+        _sudo: bool | str | None = None,
         **flags: object,
     ) -> Result:
         """Run the command to completion.
@@ -681,6 +699,8 @@ class Command:
             _remote: Run on another machine or container instead: a host such as
                 ``"deploy@web1"``, a URL (``"docker://api"``,
                 ``"kubectl://pod?namespace=x"``) or a transport. See ``molt.remote``.
+            _sudo: Run as root (``True``) or as a user (``"deploy"``) via ``sudo -n``;
+                with ``_tty`` sudo may prompt for a password. Works remotely too.
             **flags: Keyword flags. Names starting with ``_`` are reserved for molt.
 
         Returns:
@@ -708,6 +728,7 @@ class Command:
             "_trace": _trace,
             "_retry": _retry,
             "_remote": _remote,
+            "_sudo": _sudo,
         }
         return self._run(args, flags, {k: v for k, v in given.items() if v is not None})
 
@@ -815,6 +836,7 @@ class Pipeline:
         _trace: bool | None = None,
         _retry: int | Retry | None = None,
         _remote: object = None,
+        _sudo: bool | str | None = None,
     ) -> Result:
         """Run every stage to completion.
 
@@ -835,6 +857,7 @@ class Pipeline:
             "_trace": _trace,
             "_retry": _retry,
             "_remote": _remote,
+            "_sudo": _sudo,
         }
         return self._run((), {}, {k: v for k, v in given.items() if v is not None})
 
@@ -1191,9 +1214,10 @@ def resolve(name: str, *, exact: bool = False) -> Command:
     Raises:
         CommandNotFoundError: No matching executable is on $PATH.
     """
+    unresolved = name if exact else name.replace("_", "-")  # CLI convention, as for lookups (I1)
     if current().get("_remote") is not None:
         # The program lives on the target; there's nothing to look up locally.
-        return Command(name if exact or "_" not in name else name.replace("_", "-"), name)
+        return Command(unresolved, unresolved)
     candidates = (name,) if exact else (name, name.replace("_", "-"))
     for candidate in candidates:
         path = _backend.which(candidate) if _backend is not None else shutil.which(candidate)
@@ -1201,5 +1225,5 @@ def resolve(name: str, *, exact: bool = False) -> Command:
             return Command(candidate, path)
     if current().get("_dry_run"):
         # Nothing will run, so let a dry run preview tools this machine doesn't have.
-        return Command(name, name)
+        return Command(unresolved, unresolved)
     raise CommandNotFoundError(f"no executable named {name!r} on $PATH")

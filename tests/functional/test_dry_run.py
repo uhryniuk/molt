@@ -94,7 +94,7 @@ def test_dry_run_semantics(tmp_path, capsys):
 def test_missing_tools_can_be_previewed(capsys):
     with molt.options(dry_run=True):
         assert molt.surely_not_installed_tool.version().ok
-    assert printed(capsys) == ["[dry-run] surely_not_installed_tool version"]
+    assert printed(capsys) == ["[dry-run] surely-not-installed-tool version"]  # _ -> - as for lookups
     with pytest.raises(molt.CommandNotFoundError):
         _ = molt.surely_not_installed_tool
 
