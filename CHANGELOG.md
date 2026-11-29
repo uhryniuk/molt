@@ -2,6 +2,21 @@
 
 <!-- version list -->
 
+## v0.3.1 (2026-11-29)
+
+### Continuous Integration
+
+- Release workflow takes a bump input to force a patch/minor/major
+  ([#49](https://github.com/uhryniuk/molt/pull/49),
+  [`87df329`](https://github.com/uhryniuk/molt/commit/87df3293b2057cbc63d8fff9eb79363a9190a55b))
+
+### Documentation
+
+- README quickstart imports tools directly (from molt import git, ls, wc)
+  ([#48](https://github.com/uhryniuk/molt/pull/48),
+  [`a7531f1`](https://github.com/uhryniuk/molt/commit/a7531f1f6fc7d7472bafb7f25448f99fbae96b23))
+
+
 ## v0.3.0 (2026-11-29)
 
 ### Bug Fixes

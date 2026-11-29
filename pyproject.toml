@@ -1,6 +1,6 @@
 [project]
 name = "python-molt"
-version = "0.3.0"
+version = "0.3.1"
 description = "Every executable on $PATH as a Python object, composed with operators."
 readme = "README.md"
 license = "GPL-3.0-only"
