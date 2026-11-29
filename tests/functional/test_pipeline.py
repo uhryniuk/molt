@@ -43,7 +43,7 @@ def test_pipeline_streams_concurrently():
 
 @inv("I7")
 def test_pipeline_exit_status_is_last_stage():
-    assert not (molt.true | molt.false)()
+    assert not (molt.true | molt.false)(_check=False)
     assert (molt.false | molt.true)()
 
 

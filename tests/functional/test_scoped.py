@@ -79,10 +79,14 @@ def test_export_none_unsets(monkeypatch):
 
 @inv("I12")
 def test_scope_sets_check():
-    molt.false()  # no scope: exit codes are data
-    with molt.options(check=True), pytest.raises(subprocess.CalledProcessError):
+    with pytest.raises(subprocess.CalledProcessError):
+        molt.false()  # no scope: failures raise
+    with molt.options(check=False):
+        assert not molt.false()
+        with pytest.raises(subprocess.CalledProcessError):
+            molt.false(_check=True)  # per call beats the scope
+    with pytest.raises(subprocess.CalledProcessError):
         molt.false()
-    molt.false()
 
 
 @inv("I12")

@@ -55,7 +55,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         for target, label in zip(targets, labels, strict=True)
     ]
-    results = molt.parallel(runs, jobs=ns.jobs)
+    results = molt.parallel(runs, jobs=ns.jobs, _check=False)  # reported below
     failed = [label for label, r in zip(labels, results, strict=True) if not r.ok]
     if failed:
         print(f"failed on {len(failed)} of {len(results)} hosts: {', '.join(failed)}", file=sys.stderr)

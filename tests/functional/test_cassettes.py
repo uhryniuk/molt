@@ -89,11 +89,11 @@ def test_recording_keeps_rules_and_exact_bytes(tmp_path):
         sh.on("deploy").returns("faked\n")  # rules still win while recording
         assert molt.deploy().stdout == "faked\n"
         assert (payload | molt.cat).stdout_bytes == payload
-        assert molt.false().returncode == 1
+        assert molt.false(_check=False).returncode == 1
     assert [c["argv"][0] for c in json.loads(cassette.read_text())["calls"]] == ["cat", "false"]
     with fake(record=cassette, assert_all_called=False):
         assert (payload | molt.cat).stdout_bytes == payload
-        assert molt.false().returncode == 1
+        assert molt.false(_check=False).returncode == 1
         assert not hasattr(molt, "deploy")
 
 

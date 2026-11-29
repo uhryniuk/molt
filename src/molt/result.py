@@ -35,7 +35,8 @@ def encode(text: str) -> bytes:
 class Result:
     """Outcome of running an external command.
 
-    A non-zero exit is data, not an exception (I4): check ``ok`` or ``bool(result)``.
+    Failed commands raise by default (I4); with ``_check=False`` the failure comes
+    back as a Result: check ``ok`` or ``bool(result)``.
     """
 
     args: tuple[str, ...]

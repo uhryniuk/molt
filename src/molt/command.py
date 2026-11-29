@@ -27,7 +27,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import IO, Any, Final, Protocol, Self, cast
 
-from molt._options import OPTION_NAMES, current, freeze_env, merge
+from molt._options import OPTION_NAMES, CheckMode, check_mode, current, freeze_env, merge
 from molt._secrets import redact, redact_all
 from molt.result import Result, decode, encode
 
@@ -52,7 +52,7 @@ Sink = str | os.PathLike[str] | IO[Any] | LineCallback | _Stdout | None
 
 
 class CommandError(subprocess.CalledProcessError):
-    """A command failed under ``_check``; the message ends with its stderr.
+    """A command failed (``_check`` is on by default); the message ends with its stderr.
 
     A ``subprocess.CalledProcessError`` (catch either), but readable: the last
     lines of stderr are part of ``str(e)``, so a traceback says *why*.
@@ -389,28 +389,28 @@ def _execute(stages: list[_Stage], o: Mapping[str, object], on_start: OnStart | 
         print(f"[dry-run] {_render(stages, o)}", file=sys.stderr, flush=True)
         return Result(stages[-1].argv, 0, "", "", captured=o.get("_out") is None and not o.get("_tty"))
     try:
-        return _with_retries(stages, o, on_start)
+        result = _with_retries(stages, o, on_start)
     except subprocess.TimeoutExpired as e:
         e.cmd = redact_all(list(stages[-1].argv))  # the exception message shows the command
         raise
+    return _checked(result, o, lambda: _render(stages, o))
 
 
 def _with_retries(stages: list[_Stage], o: Mapping[str, object], on_start: OnStart | None) -> Result:
     policy = _retry_policy(o.get("_retry"))
     if policy is None:
         return _traced(stages, o, on_start)
-    attempt_opts = {**o, "_check": False}  # check only the final outcome
     delay = policy.delay
     for attempt in range(policy.times + 1):
         last = attempt == policy.times
         try:
-            result = _traced(stages, attempt_opts, on_start)
+            result = _traced(stages, o, on_start)
         except subprocess.TimeoutExpired:
             if last or not policy.timeouts:
                 raise
         else:
             if last or not policy.retries(result.returncode):
-                return _checked(result, o)
+                return result  # _execute checks only the final outcome
         time.sleep(delay)
         delay *= policy.backoff
     raise AssertionError("unreachable")  # pragma: no cover
@@ -422,9 +422,6 @@ def _traced(stages: list[_Stage], o: Mapping[str, object], on_start: OnStart | N
     started = time.monotonic()
     try:
         result = _run_job(stages, o, on_start)
-    except subprocess.CalledProcessError as e:
-        _trace(_render(stages, o), o, started, f"exit {e.returncode}")
-        raise
     except subprocess.TimeoutExpired:
         _trace(_render(stages, o), o, started, "timed out")
         raise
@@ -441,7 +438,7 @@ def _run_job(stages: list[_Stage], o: Mapping[str, object], on_start: OnStart | 
             raise ValueError("_tty is mutually exclusive with _in, _out, _err and pipelines")
         if backend is not None:
             returncode = backend.run(stages, subprocess.DEVNULL, None, timeout, tty=True)[0]
-            return _checked(Result(last.argv, returncode, "", "", captured=False), o)
+            return Result(last.argv, returncode, "", "", captured=False)
         returncode = subprocess.run(
             last.argv,
             cwd=last.proc.cwd,
@@ -493,18 +490,27 @@ def _run_job(stages: list[_Stage], o: Mapping[str, object], on_start: OnStart | 
                 decode(err_bytes) if err.captured else "",
                 captured=out.captured,
             )
-    return _checked(result, o)
-
-
-def _checked(result: Result, o: Mapping[str, object]) -> Result:
-    if o.get("_check") and not result.ok:
-        raise CommandError(
-            result.returncode,
-            redact_all(result.args),
-            redact(result.stdout),
-            redact(result.stderr),
-        )
     return result
+
+
+def _checked(result: Result, o: Mapping[str, object], shown: Callable[[], str] | None = None) -> Result:
+    """Apply ``_check`` to a finished command (I4): raise, warn, or return it."""
+    mode = check_mode(o.get("_check"))
+    if result.ok or mode is False:
+        return result
+    if mode == "warn":
+        command = shown() if shown else shlex.join(redact_all([result.command, *result.args[1:]]))
+        tail = redact(result.stderr).strip().splitlines()[-10:]
+        print(f"molt: {command} failed (exit {result.returncode})", file=sys.stderr, flush=True)
+        for line in tail:
+            print(f"  {line}", file=sys.stderr, flush=True)
+        return result
+    raise CommandError(
+        result.returncode,
+        redact_all(result.args),
+        redact(result.stdout),
+        redact(result.stderr),
+    )
 
 
 def _run_streaming(
@@ -661,7 +667,7 @@ class Command:
         _env: Mapping[str, str | None] | None = None,
         _timeout: float | None = None,
         _tty: bool | None = None,
-        _check: bool | None = None,
+        _check: CheckMode | None = None,
         _dry_run: bool | None = None,
         _trace: bool | None = None,
         _retry: int | Retry | None = None,
@@ -692,7 +698,9 @@ class Command:
                 ``subprocess.TimeoutExpired`` is raised.
             _tty: Inherit stdin/stdout/stderr and capture nothing, for
                 interactive programs like vim, top or less.
-            _check: Raise ``CalledProcessError`` on a non-zero exit.
+            _check: What a non-zero exit does: raise ``molt.CommandError`` (True, the
+                default), print the command and its stderr and return the Result
+                (``"warn"``), or quietly return the Result (False).
             _dry_run: Print the command (shell-style, to stderr) instead of running
                 it, returning an empty successful Result. ``MOLT_DRY_RUN=1`` turns
                 this on for a whole script; ``_dry_run=False`` still runs one call.
@@ -716,7 +724,7 @@ class Command:
         Raises:
             TypeError: An unknown ``_`` option was passed.
             ValueError: ``_tty`` was combined with ``_in``/``_out``/``_err``.
-            subprocess.CalledProcessError: ``_check`` was set and the exit code was non-zero.
+            molt.CommandError: The exit code was non-zero (unless ``_check`` is False or ``"warn"``).
             subprocess.TimeoutExpired: ``_timeout`` elapsed; the process was killed.
         """
         if reserved := [k for k in flags if k.startswith("_")]:
@@ -839,7 +847,7 @@ class Pipeline:
         _cwd: str | os.PathLike[str] | None = None,
         _env: Mapping[str, str | None] | None = None,
         _timeout: float | None = None,
-        _check: bool | None = None,
+        _check: CheckMode | None = None,
         _dry_run: bool | None = None,
         _trace: bool | None = None,
         _retry: int | Retry | None = None,
@@ -988,11 +996,12 @@ class Job:
     def wait(self, timeout: float | None = None) -> Result:
         """Wait for the job to finish and return its Result.
 
-        ``_check`` (from ``spawn`` or scopes) applies here, unless the job was killed
-        with ``kill()``: an intentional kill isn't a failure.
+        ``_check`` (from ``spawn`` or scopes; on by default) applies here, unless the
+        job was killed with ``kill()``: an intentional kill isn't a failure.
 
         Raises:
             TimeoutError: Still running after ``timeout`` seconds.
+            molt.CommandError: The job failed (unless ``_check`` is False or ``"warn"``).
         """
         self._thread.join(timeout)
         if self._thread.is_alive():
@@ -1070,26 +1079,28 @@ def parallel(targets: Iterable[Command | Pipeline], *, jobs: int = 8, **options:
     """Run many commands concurrently, at most ``jobs`` at a time; Results in input order.
 
     Like ``xargs -P`` or GNU parallel, in one line. ``_`` options apply to every
-    command. With ``_check`` (per call or scoped), the first failure kills the
-    running commands, skips the rest and raises; otherwise every Result is
-    returned, failed or not.
+    command. By default the first failure kills the running commands, skips the
+    rest and raises; with ``_check=False`` every Result is returned, failed or
+    not, and ``_check="warn"`` also prints each failure.
 
     Example:
         pages = m.parallel((m.curl["-fsS", url] for url in urls), jobs=4, _retry=2)
 
     Raises:
-        subprocess.CalledProcessError: With ``_check``, from the first failure.
+        molt.CommandError: The first failure (unless ``_check`` is False or ``"warn"``).
         ValueError: ``jobs`` is less than 1.
     """
     if unknown := sorted({k for k in options if k.startswith("_")} - OPTION_NAMES):
         raise TypeError(f"unknown molt option(s): {', '.join(unknown)}")
-    check = bool(options.get("_check", current().get("_check")))
+    mode = check_mode(options.get("_check", current().get("_check")))
     calls: list[tuple[Command | Pipeline, tuple[object, ...], Mapping[str, object]]] = [
         (t, (), options) for t in targets
     ]
-    results, failure = _fan_out(calls, jobs=jobs, fail_fast=check)
+    results, failure = _fan_out(calls, jobs=jobs, fail_fast=mode is True)
     if failure is not None:
         _checked(failure, {"_check": True})
+    for result in results:
+        _checked(result, {"_check": mode})  # "warn" prints each failure
     return results
 
 
@@ -1198,7 +1209,7 @@ def bake(cmd: Command, *args: object, **kwargs: object) -> Command:
 
     Example:
         repo = molt.bake(molt.git, C="~/src/molt")   # git -C ~/src/molt ...
-        build = molt.bake(molt.make, _cwd="build", _check=True)
+        probe = molt.bake(molt.git, _check=False)    # failures come back as Results
     """
     opts = {k: v for k, v in kwargs.items() if k.startswith("_")}
     if unknown := sorted(opts.keys() - OPTION_NAMES):

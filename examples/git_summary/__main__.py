@@ -14,7 +14,7 @@ import molt as m
 def main(repo: str = ".") -> int:
     git = m.git @ repo  # every call runs inside the repo
 
-    inside = git.rev_parse(is_inside_work_tree=True)  # git rev-parse --is-inside-work-tree
+    inside = git.rev_parse(is_inside_work_tree=True, _check=False)  # a Result, even on failure
     if not inside:
         print(f"{repo} is not a git repository", file=sys.stderr)
         return 1
@@ -22,7 +22,7 @@ def main(repo: str = ".") -> int:
     branch = git.branch(show_current=True).stdout.strip() or "(detached)"
     print(f"branch:  {branch}")
 
-    commits = git.log(oneline=True, n=5) or git.log(oneline=True)  # `or` is the shell's ||
+    commits = git.log(oneline=True, n=5, _check=False) or git.log(oneline=True)  # `or` is the shell's ||
     print("recent commits:")
     for line in commits:
         print(f"  {line}")

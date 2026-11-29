@@ -5,8 +5,9 @@ Example:
 
     molt.git.status(short=True)                  # git status --short
     molt.ls() | molt.grep["py"] > "py.txt"       # pipe, then redirect
-    with molt.cd("/tmp"), molt.options(check=True):
-        molt.make()                              # raises on failure
+    molt.make()                                  # raises molt.CommandError on failure
+    if not molt.make("test", _check=False):      # or get the failure as a Result
+        ...
 
 See docs/DESIGN.md for the operator table and invariants.
 """

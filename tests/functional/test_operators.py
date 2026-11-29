@@ -123,7 +123,7 @@ def test_membership_is_substring_of_stdout():
 @inv("I4")
 def test_and_is_shell_and(tmp_path):
     marker = tmp_path / "ran"
-    r = molt.false() and molt.touch(marker)
+    r = molt.false(_check=False) and molt.touch(marker)
     assert not marker.exists()
     assert r.returncode != 0
     r = molt.true() and molt.touch(marker)
@@ -133,7 +133,7 @@ def test_and_is_shell_and(tmp_path):
 
 @inv("I4")
 def test_or_is_shell_or():
-    r = molt.false() or molt.echo("fallback")
+    r = molt.false(_check=False) or molt.echo("fallback")
     assert r.stdout == "fallback\n"
     r = molt.echo("first") or molt.echo("never")
     assert r.stdout == "first\n"

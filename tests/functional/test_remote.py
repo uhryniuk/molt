@@ -48,8 +48,8 @@ def test_cwd_env_stdin_and_exit_status(target, tmp_path):
         r = m.sh("-c", 'echo "$A-${GONE:-unset}"', _env={"A": "1 2", "GONE": None})
         assert r.stdout == "1 2-unset\n"
         assert ("in\n" | m.cat).stdout == "in\n"
-        assert m.sh("-c", "echo err >&2; exit 3").returncode == 3
-        assert m.sh("-c", "echo err >&2; exit 3").stderr == "err\n"
+        r = m.sh("-c", "echo err >&2; exit 3", _check=False)
+        assert (r.returncode, r.stderr) == (3, "err\n")
 
 
 @inv("I14")
@@ -66,7 +66,7 @@ def test_host_handle_and_with(transports):
 @inv("I12", "I14")
 def test_per_call_override_and_no_local_lookup():
     with m.remote("web1"):
-        assert m.surely_not_a_local_tool().returncode == 127  # looked up remotely, not here
+        assert m.surely_not_a_local_tool(_check=False).returncode == 127  # looked up remotely, not here
         assert m.echo("there", _remote="docker://api").stdout == "there\n"
     with pytest.raises(m.CommandNotFoundError):
         _ = m.surely_not_a_local_tool

@@ -45,7 +45,7 @@ def main(*argv: str) -> int:
     kubectl = m.bake(m.kubectl, context=context) if context else m.kubectl
 
     with m.options(timeout=60):  # an unreachable API server shouldn't hang us
-        nodes = kubectl.get.nodes(o="json")  # kubectl get nodes -o json
+        nodes = kubectl.get.nodes(o="json", _check=False)  # kubectl get nodes -o json
         if not nodes:
             print(f"cluster unreachable: {nodes.stderr.strip()}", file=sys.stderr)
             return 2
@@ -68,7 +68,7 @@ def main(*argv: str) -> int:
     def tail(pod: dict[str, Any]) -> m.Result:
         # Threads don't inherit m.options scopes (they're context-local), so be explicit.
         meta = pod["metadata"]
-        return kubectl.logs(meta["name"], n=meta["namespace"], tail=5, all_containers=True, _timeout=30)
+        return kubectl.logs(meta["name"], n=meta["namespace"], tail=5, all_containers=True, _timeout=30, _check=False)
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         for (pod, _), logs in zip(unhealthy, pool.map(tail, [p for p, _ in unhealthy]), strict=True):
