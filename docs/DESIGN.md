@@ -291,10 +291,66 @@ molt follows the layout and tooling of
 7. **Gate**: `make check` runs exactly what CI runs (`.github/workflows/ci.yml`): ruff
    format/lint, mypy and pyright strict, and pytest on Linux and macOS. Every change lands through a PR with green CI.
 
-## 8. Decision log
+## 8. Testing scripts (`molt.testing`)
+
+Goal: **testing a molt script should take fewer lines than the script.** No fake
+binaries, no `$PATH` tricks, no patching `subprocess`, and no dependencies. It
+works the same in plain `unittest`, in pytest, and on any machine.
+
+```python
+from molt.testing import fake
+
+def test_report():
+    with fake() as sh:
+        sh.on("kubectl", "get", "pods").returns(json={"items": []})
+        sh.on("kubectl", "logs").returns("panic: db down\n")
+        sh.on("docker", "build").fails(1, stderr="no space left on device")
+        sh.on("sort").calls(lambda call: "".join(sorted(call.stdin.splitlines(True))))
+
+        assert main("--context", "prod") == 0
+
+    assert sh.called("kubectl", "get", "pods", o="json")
+    assert sh.calls[0].argv == ("kubectl", "--context=prod", "get", "nodes", "-o", "json")
+```
+
+### How it works: one seam
+
+Every execution already goes through `_execute()` (I2), so `fake()` replaces
+that one function's backend. Everything above it is unchanged and keeps working
+under test: `[]`, `.sub`, `@`, `bake`, `|`, `>`, `<`, `data |`, pipelines,
+iteration, `_out` callbacks and files, `_err=STDOUT`, `_check`, and
+`molt.options` scopes. Nothing is monkeypatched.
+
+### Decisions (spike T024)
+
+| Question | Decision | Prior art |
+|---|---|---|
+| Registering | `sh.on(program, *args, **flags)`; kwargs map to flags with the same rules as calls (I6), so the test reads like the script. | molt's own I6 |
+| Matching | `program` is matched by basename. `args` must appear **in order** in the argv (gaps allowed), so `on("kubectl", "get", "pods")` matches `kubectl --context=x get pods -o json`. `exact=True` for whole-argv equality. `molt.testing.ANY` matches one token. | pytest-subprocess `any()` |
+| Several matching rules | The **most specific wins** (most tokens), then the latest registered, so a general `on("git")` fallback coexists with specific rules. | responses' registries |
+| Replies | `.returns(stdout="", *, stderr="", returncode=0, json=None)`, `.fails(returncode=1, stderr="")`, `.calls(fn)` (fn gets a `Call`, returns str, a `Reply` or a dict), `.raises(exc)`. Chain `.then(...)` for a sequence; the last step repeats. | respx side effects |
+| Unmatched calls | **Strict**: `UnexpectedCommandError` (an `AssertionError`) showing the argv and the closest rules. Nothing real runs unless `sh.allow("ls")` opts that program in. | pytest-subprocess, responses |
+| Unused rules | `fake(assert_all_called=True)` by default: leaving the block with a rule never hit fails, so stale stubs don't pile up. `sh.on(..., optional=True)` opts one rule out. | responses, RESPX |
+| Resolution | **Hermetic**: inside `fake()`, `molt.<name>` resolves only programs that are registered or allowed. `hasattr(molt, "docker")` is True only if the test says so, whatever the machine has. Commands resolved before the block still route through the fake. | the CI `/usr/bin/docker` bug |
+| Recorded calls | `sh.calls`: a list of `Call(argv, stdin, cwd, env, timeout)`, where `env` holds only the overrides. `sh.called(...)` returns the matching calls (truthy), using the same matching as `on`. | `unittest.mock` call records |
+| Pipelines | Stages run in order in-process; each stage's stdout is the next one's `call.stdin`. Exit status and stderr follow I7. | n/a |
+| Threads | One process-wide active fake (not a contextvar), so worker threads in a script see it too. Nesting is supported. | n/a |
+| pytest | The `molt_fake` fixture is auto-registered through a `pytest11` entry point. It needs no conftest and no extra dependency; pytest is imported only by the plugin. | RESPX's `respx_mock` |
+| Record/replay | `fake(record="cassette.json")` (T029): if the file is missing, run for real and record; if it exists, replay and fail on new calls. | VCR / Betamax "once" |
+
+### Planned invariant (T027): fakes are faithful
+
+A script can't tell a fake from a real process by molt's behaviour: same
+`Result`, sinks, `_check`, pipe and iteration semantics. A parity suite runs
+identical scenarios against both.
+
+## 9. Decision log
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-28: `molt.testing` design (spike T024).** One seam in `_execute()`,
+  strict in both directions by default, hermetic resolution, kwargs as flags in
+  matchers, most-specific-wins rules, and process-global so threads see it. See §8.
 - **2026-11-28: Removed jc and `Result.parse()` (I9).** Zero dependencies, with
   no extras. Nothing used it, and vendoring it would mean 98k unchecked lines.
   `.json()` covers tools that already print JSON; anyone can call

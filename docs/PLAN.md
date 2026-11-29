@@ -6,7 +6,7 @@ and are not part of the repo. This file is the public summary.
 
 ## How the plan is organized
 
-- **Milestones** (M0–M6) are shippable checkpoints with exit criteria.
+- **Milestones** (M0–M7) are shippable checkpoints with exit criteria.
 - **Tickets** are numbered in dependency order: a ticket only depends on
   lower-numbered tickets, so taking them in order is always valid. Tickets
   without a dependency between them can be done in parallel.
@@ -44,6 +44,10 @@ M3 Process context   T002 ── T014 ── T015 ─┬─ T016  scoped cd/env 
 M4 Streaming         T009, T010 ── T019 ── T020   (not required for v0.1.0)
 M5 Docs              T007 T008 T011 T012 T013 T016 T017 T018 ── T021
 M6 Release           T004 ── T022 ── T023 ◄── T021
+M7 Testability       T020 ── T024 ── T025 ─┬─ T026  pytest fixture
+                                         ├─ T027  fake/real parity suite (I13)
+                                         ├─ T028  dogfood + README "Testing"
+                                         └─ T029  record/replay cassettes
 ```
 
 ## Milestones
@@ -98,6 +102,19 @@ strictness without affecting the rest of the process.
 - **T023** Release v0.1.0
 
 **Exit:** `uv add python-molt` works.
+
+### M7 Testability
+The biggest gap in scripting: scripts are never tested. molt should make a
+script's test as short as the script.
+- **T024** Spike: the testing API (DESIGN.md §8)
+- **T025** `molt.testing.fake()`: one seam in `_execute()`, rules, replies, recorded calls, hermetic resolution
+- **T026** Zero-config pytest fixture `molt_fake` (an entry point; pytest is still not a dependency)
+- **T027** Parity suite: identical scenarios against real processes and the fake (new invariant I13)
+- **T028** Dogfood: the examples' tests use `fake()`; a "Testing your scripts" section in the README
+- **T029** Record/replay: run once against real tools, then replay from a JSON cassette
+
+**Exit:** testing a molt script needs no fake binaries, no `$PATH` tricks and
+no subprocess patching, and passes the same way on any machine.
 
 ## Releasing
 
