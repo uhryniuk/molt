@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from molt._secrets import redact
+
 if TYPE_CHECKING:
     from molt.command import Command, Pipeline
 
@@ -115,6 +117,13 @@ class Result:
     def __contains__(self, text: str) -> bool:
         """``"x" in result``: same as ``"x" in result.stdout``."""
         return text in self.stdout
+
+    def __repr__(self) -> str:
+        """Like the dataclass repr, with secrets redacted (``m.secret``)."""
+        return redact(
+            f"Result(args={self.args!r}, returncode={self.returncode!r}, stdout={self.stdout!r}, "
+            f"stderr={self.stderr!r}, captured={self.captured!r})",
+        )
 
     def __str__(self) -> str:
         """Stdout."""

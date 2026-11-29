@@ -21,6 +21,7 @@ from types import ModuleType
 from molt import _builtins as __builtin__
 from molt._helpers import MissingToolError, NoMatchError, glob, require
 from molt._options import options
+from molt._secrets import Secret, secret
 from molt.command import STDOUT, Command, CommandNotFoundError, Pipeline, Retry, bake, pipe, resolve, stream
 from molt.result import Result
 
@@ -34,6 +35,7 @@ __all__ = [
     "Pipeline",
     "Result",
     "Retry",
+    "Secret",
     "__builtin__",
     "bake",
     "cmd",
@@ -41,6 +43,7 @@ __all__ = [
     "options",
     "pipe",
     "require",
+    "secret",
     "stream",
 ]
 
