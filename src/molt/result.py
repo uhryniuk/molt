@@ -66,25 +66,6 @@ class Result:
         """Parse stdout as JSON (for jq, gh, kubectl -o json, ...)."""
         return json.loads(self.stdout)
 
-    def parse(self, parser: str | None = None) -> Any:  # noqa: ANN401 - jc returns untyped data
-        """Parse stdout into structured data with jc (I9).
-
-        Needs the optional extra: ``uv add 'python-molt[structured]'``.
-
-        Args:
-            parser: A jc parser name. Defaults to the command name ("ps", "df",
-                "dig"). Pass it explicitly for subcommands or files: "git_log", "hosts".
-        """
-        try:
-            import jc
-        except ImportError as e:
-            raise ImportError("Result.parse() needs jc: uv add 'python-molt[structured]'") from e
-        return jc.parse(  # pyright: ignore[reportUnknownMemberType]
-            parser or self.command.replace("-", "_"),
-            self.stdout,
-            quiet=True,
-        )
-
     def save(self, path: str | os.PathLike[str], *, append: bool = False) -> Result:
         """Write the captured stdout (exact bytes) to a file; returns this Result.
 

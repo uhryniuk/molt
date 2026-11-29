@@ -10,9 +10,10 @@ inv = pytest.mark.invariant
 
 
 @inv("I9")
-def test_core_has_no_runtime_dependencies():
+def test_zero_dependencies_and_no_extras():
     meta = tomllib.loads((ROOT / "pyproject.toml").read_text())
     assert meta["project"]["dependencies"] == []
+    assert "optional-dependencies" not in meta["project"]
 
 
 @inv("I2", "I5", "I6")

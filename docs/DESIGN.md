@@ -15,7 +15,7 @@ commit** (see [§7](#7-keeping-code-and-design-in-sync)).
 > runs the program with no shell in between and returns a plain `Result`.
 > Operators compose commands the way a shell would, without a shell.
 
-Everything else (pipes, redirection, builtins, structured output) exists to
+Everything else (pipes, redirection, builtins, JSON output) exists to
 make that idea pleasant to write in Python. It's judged by whether it keeps
 the core simple and predictable.
 
@@ -26,7 +26,7 @@ molt.git.status(short=True)                  # git status --short
 molt.ls() | molt.grep["py"] | molt.wc["-l"]  # pipes: eager and buffered
 molt.cd("/tmp")                              # in-process builtin
 molt["python3.12"]("-V")                     # names that aren't identifiers
-molt.ps("aux").parse()                       # structured rows via jc (optional)
+molt.gh.api("user").json()                   # JSON output, parsed
 ```
 
 ### Non-goals
@@ -195,10 +195,9 @@ in-process (they mutate this process: `cd`, `export`) shadow `$PATH` at
 `molt.<name>`. `molt.cmd("cd")` / `molt["cd"]` still reach the real executable. Everything else (`pwd`, `env`, `which`) still
 resolves to the real executable.
 
-### I9 Structured output is opt-in
-`Result` is text. `.json()` parses stdout as JSON. `.parse(parser=None)` uses
-the optional `jc` extra, defaulting to the command's name. The core package has
-**zero runtime dependencies**.
+### I9 Zero dependencies
+`Result` is text. `.json()` parses stdout as JSON (standard library only). The
+package has **zero runtime dependencies and no extras**.
 
 ### I10 Types match runtime
 `src/molt/__init__.pyi` declares the full public API, and every operator
@@ -248,7 +247,7 @@ molt follows the layout and tooling of
 |---|---|
 | Naming | distribution `python-molt`, import `molt`, `__version__` read from `importlib.metadata` |
 | Python | `>=3.14` |
-| Dependencies | zero at runtime; jc as the `structured` extra. ★ Dev tools in uv `[dependency-groups]`, not published extras |
+| Dependencies | zero at runtime, no extras. ★ Dev tools in uv `[dependency-groups]`, not published extras |
 | Lint | ruff, with armature's rule set (`I F COM N W E UP PLE PLW ANN G D B904`, google docstrings) ★ plus `B SIM RUF PT` |
 | Types | mypy `strict` ★ plus pyright strict, a `.pyi` stub, and stub-parity tests |
 | Tests | `tests/unit`, `tests/functional`, `tests/e2e` with markers, pytest-cov ★ plus invariant tags and design/plan drift tests |
@@ -270,7 +269,7 @@ molt follows the layout and tooling of
 | [xshell](https://docs.rs/xshell) | Rust | `cmd!(sh, "...")` | none (defers to duct) | raises | A `Shell` object owns cwd and env, which is the case for scoped `cd`/env (T015). |
 | [os-lib](https://docs.scala-lang.org/toolkit/os-run-process.html) | Scala | `os.proc(...).call()` / `.spawn()` | via spawn | raises by default | Per-call `cwd`, `env` (T014). |
 | [bitfield/script](https://github.com/bitfield/script) | Go | method chains re-implementing grep/head | in-process | error state | Same pipe feel without real programs. Not our model. |
-| [nushell](https://www.nushell.sh/) / [PowerShell](https://www.nushell.sh/book/coming_from_powershell.html) | shells | native | tables / .NET objects | | The structured-output ideal. jc (I9) is our cheap approximation. |
+| [nushell](https://www.nushell.sh/) / [PowerShell](https://www.nushell.sh/book/coming_from_powershell.html) | shells | native | tables / .NET objects | | The structured-output ideal. Out of scope; `.json()` covers tools that already emit JSON. |
 
 ## 7. Keeping code and design in sync
 
@@ -290,13 +289,16 @@ molt follows the layout and tooling of
    Commits use conventional-commit types (which semantic-release reads) with
    the ticket as scope: `feat(T014): per-call _cwd/_env`.
 7. **Gate**: `make check` runs exactly what CI runs (`.github/workflows/ci.yml`): ruff
-   format/lint, mypy and pyright strict, and pytest on Linux and macOS, plus a job
-   without jc. Every change lands through a PR with green CI.
+   format/lint, mypy and pyright strict, and pytest on Linux and macOS. Every change lands through a PR with green CI.
 
 ## 8. Decision log
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-28: Removed jc and `Result.parse()` (I9).** Zero dependencies, with
+  no extras. Nothing used it, and vendoring it would mean 98k unchecked lines.
+  `.json()` covers tools that already print JSON; anyone can call
+  `jc.parse(name, result.stdout)` themselves.
 - **2026-11-28: Streaming: `cmd | cmd` → Pipeline, `for line in cmd` (I7, I11; spike T019, T020).**
   Go, because `yes | head` and `tail -f | grep` are real needs that callbacks
   don't cover. A Pipeline is an inert binding like `cmd[...]`, so I3 and I11

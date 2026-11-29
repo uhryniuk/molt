@@ -25,7 +25,7 @@ jobs:
         with:
           python-version-file: .python-version
           enable-cache: true
-      - run: uv sync --locked --all-extras
+      - run: uv sync --locked
       - name: ruff format
         run: make fmt-check
       - name: ruff lint
@@ -47,21 +47,5 @@ jobs:
         with:
           python-version-file: .python-version
           enable-cache: true
-      - run: uv sync --locked --all-extras
-      - run: make test
-
-  # I9: the core must work without the optional `structured` extra (jc).
-  test-core:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
-        with:
-          python-version-file: .python-version
-          enable-cache: true
       - run: uv sync --locked
-      - name: jc must be absent
-        run: uv run python -c "import importlib.util as u, sys; sys.exit(u.find_spec('jc') is not None)"
       - run: make test
