@@ -26,6 +26,9 @@ classifiers = [
 Repository = "https://github.com/uhryniuk/molt"
 Design = "https://github.com/uhryniuk/molt/blob/main/docs/DESIGN.md"
 
+[project.entry-points.pytest11]
+molt = "molt._pytest"
+
 [build-system]
 requires = ["uv_build>=0.12.21,<0.13.0"]
 build-backend = "uv_build"

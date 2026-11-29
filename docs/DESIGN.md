@@ -220,6 +220,14 @@ isolated). `molt.cd`, `molt.export` and `molt.options` all share one shape:
 the real process, like `contextlib.chdir`; `options(cwd=, env=)` is the
 thread-safe alternative.
 
+### I13 Fakes are faithful
+Under `molt.testing.fake()` a script can't tell it isn't talking to real
+processes by molt's behaviour: the same `Result` fields, sinks (files, file
+objects, callbacks, `_err=STDOUT`), `_check` and scopes, pipe, pipeline and
+iteration semantics, and byte-exact data. `tests/functional/test_parity.py`
+runs every scenario against real programs and against Python stand-ins, with
+one expected answer for both.
+
 ## 4. Architecture
 
 ```
@@ -339,16 +347,17 @@ iteration, `_out` callbacks and files, `_err=STDOUT`, `_check`, and
 | pytest | The `molt_fake` fixture is auto-registered through a `pytest11` entry point. It needs no conftest and no extra dependency; pytest is imported only by the plugin. | RESPX's `respx_mock` |
 | Record/replay | `fake(record="cassette.json")` (T029): if the file is missing, run for real and record; if it exists, replay and fail on new calls. | VCR / Betamax "once" |
 
-### Planned invariant (T027): fakes are faithful
+### Faithfulness
 
-A script can't tell a fake from a real process by molt's behaviour: same
-`Result`, sinks, `_check`, pipe and iteration semantics. A parity suite runs
-identical scenarios against both.
+Guaranteed by invariant I13 and checked by `tests/functional/test_parity.py`.
 
 ## 9. Decision log
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-28: I13 Fakes are faithful; `molt_fake` pytest fixture (T026, T027).**
+  The fixture is auto-registered via `pytest11` and verifies at teardown only
+  when the test itself passed, so failures aren't buried under "unused rule".
 - **2026-11-28: `molt.testing` design (spike T024).** One seam in `_execute()`,
   strict in both directions by default, hermetic resolution, kwargs as flags in
   matchers, most-specific-wins rules, and process-global so threads see it. See §8.

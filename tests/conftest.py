@@ -13,6 +13,8 @@ import pytest
 
 from molt import Result
 
+pytest_plugins = ["pytester"]
+
 TESTS = Path(__file__).parent
 ROOT = TESTS.parent
 LAYERS = ("unit", "functional", "e2e", "integration")
