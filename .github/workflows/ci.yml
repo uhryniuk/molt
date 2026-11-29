@@ -1,0 +1,57 @@
+name: ci
+
+# Presubmit on every PR, post-submit on every push to main.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version-file: .python-version
+          enable-cache: true
+      - run: uv sync --locked --all-extras
+      - name: ruff format
+        run: make fmt-check
+      - name: ruff lint
+        run: make lint
+      - name: mypy + pyright
+        run: make types
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version-file: .python-version
+          enable-cache: true
+      - run: uv sync --locked --all-extras
+      - run: make test
+
+  # I9: the core must work without the optional `structured` extra (jc).
+  test-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version-file: .python-version
+          enable-cache: true
+      - run: uv sync --locked
+      - name: jc must be absent
+        run: uv run python -c "import importlib.util as u, sys; sys.exit(u.find_spec('jc') is not None)"
+      - run: make test

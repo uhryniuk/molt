@@ -23,7 +23,7 @@ and are not part of the repo. This file is the public summary.
 2. Set `status: in-progress`, then implement it with tests tagged by invariant.
 3. If an invariant changes, update DESIGN.md and its decision log in the same
    commit, and add a `Design-Change: I<n>` footer.
-4. Gate: `make check` (from T003; until then `uv run pytest && uv run mypy src tests`).
+4. Gate: `make check` locally, then a PR. Merge once CI is green.
 5. Set `status: done`. Use a conventional commit with the ticket as scope:
    `feat(T014): per-call _cwd/_env`.
 

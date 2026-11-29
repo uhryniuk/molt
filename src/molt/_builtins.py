@@ -13,23 +13,28 @@ from pathlib import Path
 
 
 def cd(path: str | os.PathLike[str] = "~") -> Path:
+    """Change this process's working directory; returns the new one."""
     os.chdir(Path(path).expanduser())
     return Path.cwd()
 
 
 def pwd() -> Path:
+    """This process's working directory."""
     return Path.cwd()
 
 
-def export(**vars: str) -> None:
-    os.environ.update({k: str(v) for k, v in vars.items()})
+def export(**variables: str) -> None:
+    """Set environment variables for this process and every command it runs."""
+    os.environ.update({k: str(v) for k, v in variables.items()})
 
 
 def env() -> dict[str, str]:
+    """A copy of this process's environment."""
     return dict(os.environ)
 
 
 def which(name: str) -> str | None:
+    """Full path of ``name`` on $PATH, or None."""
     return shutil.which(name)
 
 
@@ -43,8 +48,11 @@ def path_executables() -> list[str]:
             continue
         with entries:
             for e in entries:
-                if e.name not in seen and e.is_file() and os.access(e.path, os.X_OK):
-                    seen[e.name] = None
+                try:
+                    if e.name not in seen and e.is_file() and os.access(e.path, os.X_OK):
+                        seen[e.name] = None
+                except OSError:  # unreadable entries, e.g. macOS /usr/sbin/weakpass_edit
+                    continue
     return list(seen)
 
 

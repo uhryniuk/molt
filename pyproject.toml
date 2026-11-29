@@ -3,11 +3,28 @@ name = "python-molt"
 version = "0.1.0"
 description = "Every executable on $PATH as a Python object, composed with operators."
 readme = "README.md"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
 authors = [
     { name = "uhryniuk", email = "duhry99@gmail.com" }
 ]
 requires-python = ">=3.14"
 dependencies = []
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS :: MacOS X",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: System :: Shells",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Repository = "https://github.com/uhryniuk/molt"
+Design = "https://github.com/uhryniuk/molt/blob/main/docs/DESIGN.md"
 
 [project.optional-dependencies]
 structured = ["jc>=1.25"]
@@ -20,12 +37,72 @@ build-backend = "uv_build"
 module-name = "molt"
 
 [dependency-groups]
-dev = [
-    "mypy>=2.4.1",
-    "pytest>=9.2.0",
-]
+dev = ["ruff>=0.14", "mypy>=2.4", "pyright>=1.1.400"]
+test = ["pytest>=9.2", "pytest-cov>=7.0", "pytest-xdist>=3.8"]
+
+[tool.uv]
+default-groups = ["dev", "test"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--strict-markers"
-markers = ["invariant(*ids): design invariant(s) from docs/DESIGN.md this test verifies"]
+addopts = "--strict-markers --cov=molt --cov-branch --cov-report=term-missing:skip-covered -q"
+markers = [
+    "invariant(*ids): design invariant(s) from docs/DESIGN.md this test verifies",
+    "unit: isolated, no subprocesses (tests/unit)",
+    "functional: runs real executables in-process (tests/functional)",
+    "e2e: runs examples/ as scripts (tests/e2e)",
+]
+
+[tool.coverage.report]
+exclude_also = ["if TYPE_CHECKING:", "@overload", "raise NotImplementedError"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py314"
+
+[tool.ruff.format]
+exclude = ["*.md"]  # keep hand-aligned comments in docs
+
+[tool.ruff.lint]
+# armature's rule set ...
+select = ["I", "F", "COM", "N", "W", "E", "UP", "PLE", "PLW", "ANN", "G", "D", "B904",
+# ... plus bugbear, simplify, ruff-specific and pytest style.
+    "B", "SIM", "RUF", "PT"]
+ignore = [
+    "COM812",  # conflicts with the formatter
+    "D401",    # non-imperative mood
+    "D203",    # google convention
+    "D213",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D", "ANN"]
+"examples/**" = ["D", "ANN"]
+"docs/**" = ["D", "ANN"]
+"*.pyi" = ["D"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.mypy]
+strict = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+warn_return_any = true
+files = ["src", "tests", "examples"]
+
+[[tool.mypy.overrides]]
+module = ["tests.*", "examples.*"]
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+disallow_untyped_calls = false
+
+[[tool.mypy.overrides]]
+module = ["jc", "jc.*"]
+ignore_missing_imports = true
+
+[tool.pyright]
+include = ["src"]
+typeCheckingMode = "strict"
+pythonVersion = "3.14"
+reportIncompleteStub = false  # module __getattr__ is the whole point (I1)

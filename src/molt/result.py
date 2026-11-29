@@ -1,3 +1,5 @@
+"""Results: the outcome of a finished process, and the operators on it."""
+
 from __future__ import annotations
 
 import json
@@ -11,7 +13,10 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class Result:
-    """Outcome of running an external command."""
+    """Outcome of running an external command.
+
+    A non-zero exit is data, not an exception (I4): check ``ok`` or ``bool(result)``.
+    """
 
     args: tuple[str, ...]
     returncode: int
@@ -20,45 +25,58 @@ class Result:
 
     @property
     def ok(self) -> bool:
+        """Whether the process exited with status 0."""
         return self.returncode == 0
 
     @property
     def command(self) -> str:
+        """Basename of the program that ran, e.g. ``"ls"``."""
         return Path(self.args[0]).name
 
     def lines(self) -> list[str]:
+        """Stdout split into lines, without line endings."""
         return self.stdout.splitlines()
 
-    def json(self) -> Any:
+    def json(self) -> Any:  # noqa: ANN401 - JSON is untyped by nature
         """Parse stdout as JSON (for jq, gh, kubectl -o json, ...)."""
         return json.loads(self.stdout)
 
-    def parse(self, parser: str | None = None) -> Any:
-        """Parse stdout into structured data with `jc` (pip install 'molt[structured]').
+    def parse(self, parser: str | None = None) -> Any:  # noqa: ANN401 - jc returns untyped data
+        """Parse stdout into structured data with jc (I9).
 
-        `parser` defaults to the command name, e.g. "ps", "df", "dig".
-        Pass it explicitly for subcommands/files: "git_log", "hosts", ...
+        Needs the optional extra: ``uv add 'python-molt[structured]'``.
+
+        Args:
+            parser: A jc parser name. Defaults to the command name ("ps", "df",
+                "dig"). Pass it explicitly for subcommands or files: "git_log", "hosts".
         """
         try:
             import jc
         except ImportError as e:
-            raise ImportError("Result.parse() needs jc: uv add 'molt[structured]'") from e
-        return jc.parse(parser or self.command.replace("-", "_"), self.stdout, quiet=True)
+            raise ImportError("Result.parse() needs jc: uv add 'python-molt[structured]'") from e
+        return jc.parse(  # pyright: ignore[reportUnknownMemberType]
+            parser or self.command.replace("-", "_"),
+            self.stdout,
+            quiet=True,
+        )
 
     def __or__(self, other: Command) -> Result:
-        from molt.command import Command
+        """Pipe: run ``other`` with this result's stdout as its stdin (I7)."""
+        from molt.command import Command  # circular import
 
-        if isinstance(other, Command):
+        # Annotated as Command for type checkers; still check at runtime for untyped callers.
+        if isinstance(other, Command):  # pyright: ignore[reportUnnecessaryIsInstance]
             return other(_in=self)
         if isinstance(other, Result):
             raise TypeError(
-                "right side of | already ran; bind args with brackets instead: "
-                f"... | molt.{other.command}[...]"
+                f"right side of | already ran; bind args with brackets instead: ... | molt.{other.command}[...]",
             )
         return NotImplemented
 
     def __str__(self) -> str:
+        """Stdout."""
         return self.stdout
 
     def __bool__(self) -> bool:
+        """Same as ``ok``."""
         return self.ok
