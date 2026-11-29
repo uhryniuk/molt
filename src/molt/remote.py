@@ -21,6 +21,7 @@ import contextvars
 import os
 import shlex
 import subprocess
+import sys
 from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
@@ -28,7 +29,7 @@ from pathlib import Path
 from typing import Protocol, runtime_checkable
 from urllib.parse import parse_qs, urlsplit
 
-from molt._options import Scope, current, options
+from molt._options import Scope, check_mode, current, options
 from molt._secrets import redact
 from molt.command import Command, Pipeline, _fan_out
 from molt.result import Result
@@ -304,7 +305,7 @@ class GroupResult(Mapping[str, Result]):
 
 
 class GroupError(Exception):
-    """A group call failed on some hosts under ``_check``; ``.results`` has them all."""
+    """A group call failed on some hosts; ``.results`` has them all."""
 
     def __init__(self, results: GroupResult) -> None:
         """Lists every failed host with its exit status and last stderr line."""
@@ -337,16 +338,18 @@ class GroupCommand:
         """Run on every host concurrently; never stops early (see ``Group``).
 
         Raises:
-            GroupError: ``_check`` is in effect and any host failed.
+            GroupError: Any host failed (unless ``_check`` is False or ``"warn"``).
         """
-        check = flags.pop("_check", current().get("_check"))
+        mode = check_mode(flags.pop("_check", current().get("_check")))
         calls: list[tuple[Command | Pipeline, tuple[object, ...], Mapping[str, object]]] = [
             (replace(self._cmd, _opts=(*self._cmd._opts, ("_remote", t))), args, flags) for t in self._group._hosts
         ]
         results, _ = _fan_out(calls, jobs=self._group._jobs, fail_fast=False)
         grouped = GroupResult({t.label: r for t, r in zip(self._group._hosts, results, strict=True)})
-        if check and not grouped.ok:
+        if not grouped.ok and mode is True:
             raise GroupError(grouped)
+        if not grouped.ok and mode == "warn":
+            print(f"molt: {GroupError(grouped)}", file=sys.stderr, flush=True)
         return grouped
 
 
@@ -356,7 +359,7 @@ class Group:
 
     Every host runs (``jobs`` at a time) and you get a ``GroupResult``. A group
     never stops halfway: interrupting a fleet mid-change is worse than finishing,
-    so ``_check`` raises ``GroupError`` afterwards, listing every failed host.
+    so a failure raises ``GroupError`` afterwards, listing every failed host.
     """
 
     _hosts: tuple[Transport, ...]
@@ -409,7 +412,7 @@ def hosts(*targets: object, jobs: int = 10) -> Group:
     Example:
         web = m.hosts("web1", "web2", "deploy@web3")
         print(web.uptime())                 # web1 | 10:02 up 3 days ...
-        web.systemctl.restart("api", _check=True)
+        web.systemctl.restart("api")       # GroupError lists every failed host
 
     Raises:
         ValueError: Two targets share a label (the GroupResult key).

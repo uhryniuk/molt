@@ -27,7 +27,7 @@ def test_per_call_and_scope(capsys):
     m.echo("quiet")
     m.echo("loud", _trace=True)
     with m.options(trace=True):
-        m.false()
+        m.false(_check=False)
         m.echo("not this", _trace=False)
     assert traced(capsys) == ["+ echo loud  (T, exit 0)", "+ false  (T, exit 1)"]
 

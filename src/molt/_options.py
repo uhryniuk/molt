@@ -11,7 +11,7 @@ import os
 from collections.abc import Mapping
 from contextvars import ContextVar, Token
 from types import MappingProxyType, TracebackType
-from typing import Self, cast
+from typing import Literal, Self, cast
 
 OPTION_NAMES = frozenset(
     {
@@ -32,6 +32,20 @@ OPTION_NAMES = frozenset(
         "_local",
     },
 )
+
+CheckMode = bool | Literal["warn"]
+
+
+def check_mode(value: object) -> CheckMode:
+    """Resolve ``_check``: unset (None) means True, so failures raise by default (I4)."""
+    if value is None:
+        return True
+    if isinstance(value, bool):
+        return value
+    if value == "warn":
+        return "warn"
+    raise ValueError(f'_check takes True, False or "warn", not {value!r}')
+
 
 _EMPTY: Mapping[str, object] = MappingProxyType({})
 _SCOPE: ContextVar[Mapping[str, object]] = ContextVar("molt.options", default=_EMPTY)
@@ -110,7 +124,7 @@ class Scope:
 
 def options(
     *,
-    check: bool | None = None,
+    check: bool | Literal["warn"] | None = None,
     cwd: str | os.PathLike[str] | None = None,
     env: Mapping[str, str | None] | None = None,
     timeout: float | None = None,
@@ -127,11 +141,13 @@ def options(
     into each other, unlike ``molt.cd``/``molt.export``, which change the process.
 
     Example:
-        with molt.options(check=True, cwd="build"):
-            molt.make()          # raises on failure, runs in ./build
+        with molt.options(check=False, cwd="build"):
+            molt.make()          # a failure is returned as a Result; runs in ./build
 
     Args:
-        check: Raise ``CalledProcessError`` on non-zero exits.
+        check: What a failed command does: raise ``molt.CommandError`` (True, the
+            default), print its stderr and return the Result (``"warn"``), or just
+            return the Result (False).
         cwd: Working directory for commands.
         env: Variables merged over the environment (None removes one).
         timeout: Seconds before commands are killed.

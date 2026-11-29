@@ -52,12 +52,12 @@ def test_capture(mode):
 
 @inv("I13")
 def test_failure_is_data_and_check_raises(mode):
-    assert view(molt.false()) == ("false", "", "", 1, True)
+    assert view(molt.false(_check=False)) == ("false", "", "", 1, True)
     with pytest.raises(subprocess.CalledProcessError) as e:
-        molt.false(_check=True)
-    assert e.value.returncode == 1
-    with molt.options(check=True), pytest.raises(subprocess.CalledProcessError):
         molt.false()
+    assert e.value.returncode == 1
+    with molt.options(check=False):
+        assert not molt.false()
 
 
 @inv("I13")

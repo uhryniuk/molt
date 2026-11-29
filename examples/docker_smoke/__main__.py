@@ -4,10 +4,9 @@
 
 Shows: checking a tool exists, nested subcommands (docker.image.inspect),
 streaming build output to a callback with stderr merged in, JSON output,
-strict mode with a timeout, and cleanup that always runs.
+a scoped timeout, and cleanup that always runs.
 """
 
-import subprocess
 import sys
 import tempfile
 import uuid
@@ -33,7 +32,7 @@ def main(message: str = "hello from molt") -> int:
         return 1
     docker = m.docker
 
-    server = docker.version(format="{{.Server.Version}}")  # docker version --format=...
+    server = docker.version(format="{{.Server.Version}}", _check=False)  # docker version --format=...
     if not server:
         print(f"docker daemon isn't reachable: {server.stderr.strip()}", file=sys.stderr)
         return 1
@@ -43,7 +42,7 @@ def main(message: str = "hello from molt") -> int:
     with tempfile.TemporaryDirectory() as context:
         (Path(context) / "Dockerfile").write_text(DOCKERFILE)
         try:
-            with m.options(check=True, timeout=600):  # set -e, and never hang forever
+            with m.options(timeout=600):  # never hang forever; any failure raises
                 # BuildKit logs to stderr: merge it into stdout and stream every line.
                 docker.build(
                     context,
@@ -58,11 +57,11 @@ def main(message: str = "hello from molt") -> int:
 
                 output = docker.run(tag, rm=True).stdout.strip()  # docker run --rm TAG
                 print(f"  run   | {output}")
-        except subprocess.CalledProcessError as e:
+        except m.CommandError as e:
             print(f"failed: {' '.join(e.cmd[:3])} exited {e.returncode}", file=sys.stderr)
             return 1
         finally:
-            docker.rmi(tag, force=True)  # not strict: fine if the build never happened
+            docker.rmi(tag, force=True, _check=False)  # fine if the build never happened
     return 0 if message in output else 1
 
 

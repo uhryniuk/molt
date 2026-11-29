@@ -178,7 +178,7 @@ def test_matching_uses_basename_of_resolved_paths():
 
 
 def test_reply_kinds():
-    with fake() as sh:
+    with fake() as sh, molt.options(check=False):  # replies as data
         sh.on("kubectl").returns(json={"items": [1, 2]})
         sh.on("docker", "build").fails(2, stderr="no space\n")
         sh.on("tr").calls(lambda call: call.stdin.upper())
@@ -200,7 +200,7 @@ def test_reply_kinds():
 def test_sequences_repeat_the_last_step():
     with fake() as sh:
         sh.on("curl").fails(7).then.fails(7).then.returns("ok\n")
-        codes = [molt.curl("x").returncode for _ in range(4)]
+        codes = [molt.curl("x", _check=False).returncode for _ in range(4)]
     assert codes == [7, 7, 0, 0]
 
 
@@ -222,7 +222,7 @@ def test_pipelines_feed_stages_in_process():
         sh.on("false").returns(stderr="err1\n").then.fails(stderr="err2\n")
         assert (molt.printf | molt.sort | molt.uniq)().lines() == ["a", "b"]
         assert (molt.printf() | molt.sort).lines() == ["a", "b", "b"]
-        r = (molt.false | molt.false)()
+        r = (molt.false | molt.false)(_check=False)
         assert (r.returncode, r.stderr) == (1, "err1\nerr2\n")
     assert [c.program for c in sh.calls[:3]] == ["printf", "sort", "uniq"]
 
@@ -268,12 +268,12 @@ def test_stdin_from_files_and_data(tmp_path):
 def test_check_and_scopes():
     with fake() as sh:
         sh.on("make").fails(2, stderr="boom")
-        assert not molt.make()
+        assert not molt.make(_check=False)
         with pytest.raises(subprocess.CalledProcessError) as e:
-            molt.make(_check=True)
-        assert e.value.returncode == 2
-        with molt.options(check=True), pytest.raises(subprocess.CalledProcessError):
             molt.make()
+        assert e.value.returncode == 2
+        with molt.options(check=False):
+            assert not molt.make()
 
 
 def test_iteration_and_stream():

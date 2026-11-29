@@ -91,7 +91,7 @@ def test_callback_with_stdin_data():
 @inv("I5")
 def test_err_to_file_and_capture_stdout(tmp_path):
     target = tmp_path / "err"
-    r = molt.ls(".", "/nope/nope", _err=target)
+    r = molt.ls(".", "/nope/nope", _err=target, _check=False)
     assert r.stderr == ""
     assert "nope" in target.read_text()
     assert r.captured

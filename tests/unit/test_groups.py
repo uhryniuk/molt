@@ -32,7 +32,7 @@ def test_subcommands_args_flags_and_options():
 def test_failures_are_collected_not_stopped():
     with fake() as sh:
         sh.on("deploy").calls(lambda c: None if c.host != "b" else Reply(stderr="disk full\n", returncode=2))
-        result = m.hosts("a", "b", "c").deploy()
+        result = m.hosts("a", "b", "c").deploy(_check=False)
     assert not result.ok
     assert list(result.failed) == ["b"]
     assert len(sh.calls) == 3  # c still ran
@@ -69,3 +69,19 @@ def test_reserved_attributes():
         _ = group._private
     with pytest.raises(AttributeError):
         _ = group.git._private
+
+
+def test_failures_raise_after_every_host_by_default():
+    with fake() as sh:
+        sh.on("deploy").calls(lambda c: None if c.host != "b" else Reply(stderr="disk full\n", returncode=2))
+        with pytest.raises(m.GroupError, match="b: exit 2: disk full"):
+            m.hosts("a", "b", "c").deploy()
+    assert len(sh.calls) == 3  # never stops halfway
+
+
+def test_warn_prints_the_failed_hosts(capsys):
+    with fake() as sh:
+        sh.on("deploy").calls(lambda c: None if c.host != "b" else Reply(stderr="disk full\n", returncode=2))
+        result = m.hosts("a", "b").deploy(_check="warn")
+    assert list(result.failed) == ["b"]
+    assert capsys.readouterr().err == "molt: failed on 1 of 2 hosts:\n  b: exit 2: disk full\n"

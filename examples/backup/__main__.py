@@ -2,11 +2,10 @@
 
     python -m examples.backup SOURCE [DEST_DIR]
 
-Shows: m.options(check=True) for set -e style scripts, cd as a context
-manager, per-call _env, and catching a failed command.
+Shows: failures raising by default (like set -e), cd as a context manager,
+per-call _env, and catching a failed command.
 """
 
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -19,10 +18,10 @@ def main(source: str, dest: str = ".") -> int:
     archive = Path(dest).resolve() / f"{src.name}-{time.strftime('%Y%m%d-%H%M%S')}.tar.gz"
 
     try:
-        with m.options(check=True), m.cd(src.parent):  # like `set -e; cd ...`
+        with m.cd(src.parent):  # a failing command raises, like `set -e; cd ...`
             m.tar("-czf", archive, src.name, _env={"COPYFILE_DISABLE": "1"})  # no macOS ._ files
             listing = m.tar("-tzf", archive)
-    except subprocess.CalledProcessError as e:
+    except m.CommandError as e:
         print(f"backup failed ({e.returncode}): {e.stderr.strip()}", file=sys.stderr)
         return 1
 

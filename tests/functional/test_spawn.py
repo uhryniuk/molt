@@ -67,12 +67,12 @@ def test_kill_is_not_a_failure_even_with_check():
 
 def test_check_applies_on_wait():
     with pytest.raises(subprocess.CalledProcessError):
-        m.spawn(m.false, _check=True).wait()
-    with m.options(check=True):
+        m.spawn(m.false).wait()
+    with m.options(check=False):
         job = m.spawn(m.false)
-    with m.options(check=True), pytest.raises(subprocess.CalledProcessError):
-        job.wait()
-    assert not m.spawn(m.false).wait().ok
+    with m.options(check=False):
+        assert not job.wait().ok
+    assert not m.spawn(m.false, _check=False).wait().ok
 
 
 def test_wait_timeout():

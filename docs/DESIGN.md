@@ -142,11 +142,16 @@ underscore-prefixed (`_name`, `_path`, `_bound`) so they never collide with
 subcommand names, and underscore attributes never bind. There is no lazy
 or unevaluated state on `Result`.
 
-### I4 Exit codes are data
-A non-zero exit does not raise by default; check `.ok` / `.returncode` /
-`bool(result)`. `_check=True` opts into `CalledProcessError`. A `_timeout`
-is not an exit code: the process is killed and `subprocess.TimeoutExpired`
-is raised.
+### I4 Failures raise, unless you say otherwise
+A non-zero exit raises `molt.CommandError` (a `CalledProcessError` whose
+message ends with the stderr tail), so a problem is never silent. `_check`
+chooses: `True` (the default) raises; `"warn"` prints the command and its
+stderr and returns the `Result`; `False` quietly returns the `Result`, whose
+`.ok` / `.returncode` / `bool(result)` are then yours to inspect. It is set per
+call, baked, or scoped like any option. Checks apply once, to the final outcome:
+after retries, at `Job.wait()`, at the end of a stream, after every host of a
+group. A `_timeout` is not an exit code: the process is killed and
+`subprocess.TimeoutExpired` is raised.
 
 ### I5 I/O defaults
 stdin is `/dev/null` unless `_in=` (str | bytes | Result) is given. stdout and
@@ -410,7 +415,7 @@ api = m.host("docker://api")                 # docker/podman/kubectl exec too
 | Speed | OpenSSH connection sharing (`ControlMaster=auto`, `ControlPersist=60s`), plus `BatchMode=yes` so scripts never hang on a prompt. No paramiko. |
 | Pipelines | Each stage runs on the target; data between stages flows through this machine (one transport process per stage). |
 | Fakes, dry run, trace | All show the target-side command and `[host]`; `Call.host` records the target. Secrets are redacted in the forwarded string's display. |
-| Groups | `m.hosts(...)` returns a `Group`; calling a command on it runs every host concurrently (`jobs`) and returns a `GroupResult` (host to Result; `.ok`, `.failed`, prefixed `str()`). A group never stops halfway, since interrupting a fleet mid-change is worse; `_check` raises `GroupError` listing every failed host afterwards (as Fabric does). |
+| Groups | `m.hosts(...)` returns a `Group`; calling a command on it runs every host concurrently (`jobs`) and returns a `GroupResult` (host to Result; `.ok`, `.failed`, prefixed `str()`). A group never stops halfway, since interrupting a fleet mid-change is worse; a failure raises `GroupError` listing every failed host afterwards (as Fabric does); `_check="warn"` prints that list instead, `False` stays quiet. |
 | Files | `host.put(local, remote, mode=)` / `host.get(remote, local, recursive=)`, plus group versions (`get` defaults to `"{host}/"`). Built from molt commands (`cat > path`, `tar` piped over the transport), so they work for every transport, are byte-exact, and show up in fakes, dry run and trace. `put` and `get` are the only non-command attributes on a Host. |
 | sudo | `_sudo=True` / `_sudo="user"` / `options(sudo=...)` gives `sudo -n [-u user] -- [env K=V] cmd`. `_env` goes *inside* sudo because sudo resets the environment; `-n` never prompts unless `_tty`. It composes with remote (`cd X && sudo ...` on the target) and pipelines (each stage). |
 | Whole scripts | `MOLT_HOST=target` is the lowest option layer (like `MOLT_DRY_RUN`): an unmodified script's commands run on the target while its Python runs here; `_local=True` keeps a call local. Several hosts can't mean "fan out every call" (a script expects one Result), so `MOLT_HOST=a,b` raises and points to `python -m molt.fleet a,b script.py`, which runs the script once per host in parallel with prefixed output. |
@@ -420,6 +425,11 @@ api = m.host("docker://api")                 # docker/podman/kubectl exec too
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-29: Failures raise by default; `_check="warn"` prints (I4).** A
+  failing command used to return quietly, so `git log` outside a repo printed
+  nothing at all. Errors now propagate like any Python error and the user
+  decides to hide them: `_check=False` for a Result, `"warn"` to print and
+  continue. `and`/`or` chaining and `if cmd():` tests need `_check=False`.
 - **2026-11-29: Release to GitHub, not PyPI.** Install from the tag
   (`uv add git+https://github.com/uhryniuk/molt@vX.Y.Z`) or the release's wheel;
   no publisher accounts or tokens to manage.
@@ -457,8 +467,8 @@ Newest first. One line per decision, plus a reason.
   there". Plain OpenSSH, not paramiko: zero dependencies, real `~/.ssh/config`.
 - **2026-11-29: `m.parallel()` (T036).** Built on `spawn` (each item is a Job),
   so cancellation can kill running work. Scoped options reach worker threads
-  via `contextvars.copy_context`. With `_check` it fails fast: the first failure
-  kills the running jobs, skips the queue and is raised. Host groups (T039)
+  via `contextvars.copy_context`. With `_check` on (the default) it fails fast:
+  the first failure kills the running jobs, skips the queue and is raised. Host groups (T039)
   will reuse this.
 - **2026-11-29: `molt.spawn()` instead of `_bg=True` (T035).** A flag that changes
   the return type needs triplicated overloads of `__call__` to type precisely;
@@ -564,5 +574,5 @@ Newest first. One line per decision, plus a reason.
 - **2026-11-28: stdin defaults to `/dev/null`; `_tty` for interactive use (I5).**
 - **2026-11-28: Eager, buffered pipes with `[]` binding (I3, I7).** It's
   predictable (`molt.rm(x)` always runs), at the cost of streaming.
-- **2026-11-28: Non-zero exit returns `Result`, doesn't raise (I4).**
+- **2026-11-28: Non-zero exit returns `Result`, doesn't raise (I4).** Reversed 2026-11-29.
 - **2026-11-28: Library only; Python ≥ 3.14; jc as an optional extra.**

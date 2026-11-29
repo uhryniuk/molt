@@ -24,8 +24,19 @@ def test_jobs_limits_concurrency():
 
 
 def test_failures_are_collected_without_check():
-    results = m.parallel([m.true, m.false, m.true])
+    results = m.parallel([m.true, m.false, m.true], _check=False)
     assert [r.ok for r in results] == [True, False, True]
+
+
+def test_failures_raise_by_default():
+    with pytest.raises(m.CommandError):
+        m.parallel([m.true, m.false])
+
+
+def test_warn_reports_every_failure(capsys):
+    results = m.parallel([m.false, m.true, m.false], _check="warn")
+    assert [r.ok for r in results] == [False, True, False]
+    assert capsys.readouterr().err == "molt: false failed (exit 1)\n" * 2
 
 
 def test_check_fails_fast_and_kills_the_rest():

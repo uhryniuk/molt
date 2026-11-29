@@ -24,12 +24,35 @@ Python 3.14+, Linux and macOS. Zero dependencies. Wheels are attached to each
 import molt as m
 
 r = m.git.status(short=True)         # runs: git status --short
-print(r.ok, r.returncode, r.stdout)  # a Result; a failed exit is data, not an exception
+print(r.ok, r.returncode, r.stdout)  # a Result
 
 m.ls(l=True, color="never")          # flags from kwargs: ls -l --color=never
 n = m.ls() | m.wc["-l"]              # pipe a Result into a command; [] binds args
-for line in m.git.log(oneline=True, n=3):  # iterate output lines as they arrive
+for line in m.git.log(oneline=True, n=3):  # iterate a Result's output lines
     print(line)
+for line in m.git.log["--oneline"]:  # or, uncalled, stream lines as they arrive
+    print(line)
+```
+
+### When a command fails
+
+It raises, like any Python error, with the command's stderr in the message:
+
+```
+molt.CommandError: Command '['git', 'log', '-n', '3']' returned non-zero exit status 128.
+stderr:
+  fatal: not a git repository (or any of the parent directories): .git
+```
+
+You decide what to do with it, per call or for a whole block:
+
+```python
+r = m.git.rev_parse(verify="no-such-ref", _check=False)  # quiet: the failure is a Result
+if not r:
+    print("no such ref:", r.returncode)
+m.ls("missing.txt", _check="warn")       # print the error and keep going
+with m.options(check=False):
+    found = m.grep("needle", "in.txt")    # grep exits 1 on no match; that's an answer here
 ```
 
 `import molt as m` is the recommended style: each `m.<tool>` is looked up when
@@ -50,12 +73,12 @@ always installed, but it resolves them at import time.
 | `m.sort < "in.txt"` | stdin from a file |
 | `m.ls > "out.txt"`, `>>` | stdout to a file (overwrite, append) |
 | `m.make @ "build"` | binds a working directory |
-| `m.make() and m.make.install()` | the shell's `&&` (`or` is `\|\|`) |
+| `m.make() and m.make.install()` | the shell's `&&`; `m.test(_check=False) or m.fix()` is `\|\|` |
 | `m.systemctl.restart("api", _sudo=True)` | `sudo -n -- systemctl restart api` |
 | `m.curl(url, H=f"Authorization: {m.secret(tok)}")` | the real token is passed; logs and errors show `***` |
 | `for line in m.tail["-f", "app.log"]` | streams lines; `break` kills the process |
 | `with m.spawn(m.kubectl.port_forward["svc/api", "8080:80"]):` | runs in the background; killed (with its children) when the block exits |
-| `m.parallel((m.curl[u] for u in urls), jobs=8)` | runs them concurrently; Results in order (`_check` fails fast) |
+| `m.parallel((m.curl[u] for u in urls), jobs=8)` | runs them concurrently; Results in order; the first failure stops the rest and raises |
 | `m.kubectl.get.pods().table()` | column output as rows: `[{"NAME": "api-7f9", "STATUS": "Running", ...}]` |
 | `m["python3.12"]`, `m.cmd("python3.12")` | names that aren't identifiers |
 | `m.rm(*m.glob("build/**/*.o"))` | globs are explicit (no shell expands `*`), sorted, and fail on no match |
@@ -83,7 +106,7 @@ m.sleep(1, _timeout=5)                   # kill and raise after 5s
 | `_in`, `_out`, `_err`, `_append` | stdin / stdout / stderr: data, a `Path`, a file, a callback, `m.STDOUT` |
 | `_cwd`, `_env` | working directory; variables merged over `os.environ` (`None` removes one) |
 | `_timeout` | seconds before the process tree is killed |
-| `_check` | raise `m.CommandError` (a `CalledProcessError`) on failure, with the end of stderr in the message |
+| `_check` | on failure: raise `m.CommandError` (`True`, the default), print and continue (`"warn"`), or return quietly (`False`) |
 | `_retry` | `_retry=3`, or `m.Retry(times=5, delay=1, backoff=2, on={7, 28})` |
 | `_tty` | hand the terminal to an interactive program (`m.vim("notes.md", _tty=True)`) |
 | `_sudo` | `True` for root, `"deploy"` for a user; works locally and remotely |
@@ -94,8 +117,8 @@ Any of them can be set for a whole block with a scope (per call beats baked
 beats scope beats environment variable):
 
 ```python
-with m.options(check=True, timeout=60, retry=2), m.cd("."):
-    m.git.status()                                    # any failure in here raises
+with m.options(timeout=60, retry=2), m.cd("."):
+    m.git.status()                                    # retried twice, then raises
 
 build = m.bake(m.git, "log", oneline=True, _cwd=".")  # reusable, inert
 build(n=1)
@@ -163,7 +186,8 @@ print(fleet.uptime())                        # web1 | 10:02 up 3 days ...
   `podman://api`, `kubectl://pod?namespace=prod&container=app&context=kind`.
   ssh reuses one connection per host (ControlMaster) and never prompts.
 - **Groups** return a `GroupResult`: a mapping of host to `Result`, with
-  `.ok` and `.failed`. With `_check`, `m.GroupError` lists every failed host.
+  `.ok` and `.failed`. Every host runs, then `m.GroupError` lists every failed
+  one (`_check="warn"` prints that list, `False` stays quiet).
   `fleet.get("/var/log/app.log")` fetches into `web1/`, `web2/`, and so on.
 - **Files:** `put` copies a file or directory and `get` a file (a directory with
   `recursive=True`), byte for byte over any transport; `mode=` sets permissions.
@@ -226,6 +250,8 @@ Each example ships with its tests, e.g. [`examples/k8s_health`](examples/k8s_hea
 - **`cmd < "in" > "out"` is a chained comparison** in Python, so the output is
   never written. Use `(cmd < "in") > "out"`.
 - **`_in="x"` is data, `cmd < "x"` is a file**, just as in the shell.
+- **Some exit codes are answers, not errors.** `grep` exits 1 for "no match",
+  `diff` 1 for "different", `test` 1 for "false": pass `_check=False` and read the Result.
 - **`m.cd` is a builtin**, because a `cd` subprocess can't change your
   directory. `m.cmd("cd")` reaches the real executable.
 

@@ -31,10 +31,30 @@ def test_binding_does_not_run_until_called(tmp_path):
 
 
 @inv("I4")
-def test_nonzero_returns_result():
-    r = molt.false()
+def test_nonzero_raises_by_default():
+    with pytest.raises(molt.CommandError) as e:
+        molt.ls("/nope/nope")
+    assert "nope" in str(e.value)  # the stderr tail is in the message
+
+
+def test_nonzero_returns_result_with_check_false():
+    r = molt.false(_check=False)
     assert r.returncode != 0
     assert not r
+
+
+def test_warn_prints_and_returns(capsys):
+    r = molt.ls("/nope/nope", _check="warn")
+    assert r.returncode != 0
+    err = capsys.readouterr().err.splitlines()
+    assert err[0] == f"molt: ls /nope/nope failed (exit {r.returncode})"
+    assert "nope" in err[1]
+    assert err[1].startswith("  ")
+
+
+def test_check_rejects_other_values():
+    with pytest.raises(ValueError, match="warn"):
+        molt.true(_check="yes")  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
 
 
 @inv("I4")
@@ -59,7 +79,7 @@ def test_stdin_from_str_bytes_result(data):
 
 @inv("I5")
 def test_stderr_captured():
-    assert "nope" in molt.ls("/nope/nope").stderr
+    assert "nope" in molt.ls("/nope/nope", _check=False).stderr
 
 
 @inv("I5")

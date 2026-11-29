@@ -22,7 +22,7 @@ def test_retries_until_success():
 def test_gives_up_after_times_retries():
     with fake() as sh:
         rule = sh.on("curl").fails(7)
-        r = m.curl("x", _retry=m.Retry(times=2, delay=0))
+        r = m.curl("x", _retry=m.Retry(times=2, delay=0), _check=False)
     assert (r.returncode, len(rule.hits)) == (7, 3)
 
 
@@ -31,14 +31,15 @@ def test_int_shorthand(monkeypatch):
     monkeypatch.setattr("time.sleep", sleeps.append)
     with fake() as sh:
         sh.on("curl").fails(1)
-        m.curl("x", _retry=2)
+        with pytest.raises(m.CommandError):  # the final attempt's failure is what's checked
+            m.curl("x", _retry=2)
     assert sleeps == [1.0, 2.0]  # default delay 1s, backoff x2
 
 
 def test_only_listed_exit_codes_retry():
     with fake() as sh:
         rule = sh.on("curl").fails(22).then.returns("never\n")
-        r = m.curl("x", _retry=m.Retry(times=3, delay=0, on=frozenset({7, 28})))
+        r = m.curl("x", _retry=m.Retry(times=3, delay=0, on=frozenset({7, 28})), _check=False)
     assert (r.returncode, len(rule.hits)) == (22, 1)
 
 
@@ -75,7 +76,7 @@ def test_scope_and_per_call_override():
         rule = sh.on("curl", "x").fails(7).then.returns("ok\n")
         once = sh.on("curl", "y").fails(7).then.returns("ok\n")
         assert m.curl("x").ok
-        assert not m.curl("y", _retry=0).ok  # per call beats scope; 0 retries
+        assert not m.curl("y", _retry=0, _check=False).ok  # per call beats scope; 0 retries
     assert (len(rule.hits), len(once.hits)) == (2, 1)
 
 

@@ -3,7 +3,7 @@
     python -m examples.count_py [DIR]
 
 Shows: bound args with [], a streaming pipeline, iterating lines, and
-exit codes as data.
+a failure as data with _check=False.
 """
 
 import sys
@@ -14,7 +14,7 @@ import molt as m
 def main(root: str = ".") -> int:
     find_py = m.find[root, "-name", "*.py", "-not", "-path", "*/.venv/*"]
 
-    found = find_py()
+    found = find_py(_check=False)  # handle failure here instead of raising
     if not found:  # a Result is falsy when the command failed
         print(found.stderr, end="", file=sys.stderr)
         return found.returncode
