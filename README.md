@@ -6,6 +6,10 @@ Every executable on your `$PATH`, as a Python object you compose with operators.
 No shell is ever involved: arguments go straight to the program, so there is
 nothing to quote and nothing to inject.
 
+Pipes and redirects, dry run and trace, retries, secrets, background jobs,
+parallel runs, column-output parsing, ssh / docker / kubectl remotes with sudo
+and file transfer, and test fakes, in one small library.
+
 ```sh
 uv add python-molt  # or: pip install python-molt
 ```
@@ -45,6 +49,8 @@ always installed, but it resolves them at import time.
 | `m.ls > "out.txt"`, `>>` | stdout to a file (overwrite, append) |
 | `m.make @ "build"` | binds a working directory |
 | `m.make() and m.make.install()` | the shell's `&&` (`or` is `\|\|`) |
+| `m.systemctl.restart("api", _sudo=True)` | `sudo -n -- systemctl restart api` |
+| `m.curl(url, H=f"Authorization: {m.secret(tok)}")` | the real token is passed; logs and errors show `***` |
 | `for line in m.tail["-f", "app.log"]` | streams lines; `break` kills the process |
 | `with m.spawn(m.kubectl.port_forward["svc/api", "8080:80"]):` | runs in the background; killed (with its children) when the block exits |
 | `m.parallel((m.curl[u] for u in urls), jobs=8)` | runs them concurrently; Results in order (`_check` fails fast) |
@@ -70,14 +76,23 @@ m.env(_env={"DEBUG": "1"}, _cwd="/tmp")  # per call; os.environ is untouched
 m.sleep(1, _timeout=5)                   # kill and raise after 5s
 ```
 
-`m.secret(token)` passes the real value to commands, but dry run, trace, logs and errors show `***`, even inside f-strings.
-`_retry=3` re-runs a flaky command (`m.Retry(times=5, delay=1, backoff=2, on={7, 28})` for control).
-`_tty=True` hands the terminal to interactive programs (`m.vim("notes.md", _tty=True)`).
-`_check=True` raises `CalledProcessError` on failure. To make a whole block
-strict, or to change directory for it, use a scope:
+| Option | Does |
+|---|---|
+| `_in`, `_out`, `_err`, `_append` | stdin / stdout / stderr: data, a `Path`, a file, a callback, `m.STDOUT` |
+| `_cwd`, `_env` | working directory; variables merged over `os.environ` (`None` removes one) |
+| `_timeout` | seconds before the process tree is killed |
+| `_check` | raise `m.CommandError` (a `CalledProcessError`) on failure, with the end of stderr in the message |
+| `_retry` | `_retry=3`, or `m.Retry(times=5, delay=1, backoff=2, on={7, 28})` |
+| `_tty` | hand the terminal to an interactive program (`m.vim("notes.md", _tty=True)`) |
+| `_sudo` | `True` for root, `"deploy"` for a user; works locally and remotely |
+| `_remote`, `_local` | run on a host or container; `_local=True` keeps one command here |
+| `_dry_run`, `_trace` | print instead of running; print after running |
+
+Any of them can be set for a whole block with a scope (per call beats baked
+beats scope beats environment variable):
 
 ```python
-with m.options(check=True, timeout=60), m.cd("."):
+with m.options(check=True, timeout=60, retry=2), m.cd("."):
     m.git.status()                                    # any failure in here raises
 
 build = m.bake(m.git, "log", oneline=True, _cwd=".")  # reusable, inert
@@ -104,6 +119,28 @@ read-only lookups the script needs in order to continue.
 `m.cd` and `m.export` take effect immediately, and undo themselves at the
 end of a `with` block. `m.options` is the thread-safe, context-local version.
 
+## Script toolkit
+
+The things every ops script ends up reimplementing:
+
+```python
+m.require("git", "python3>=3.8")          # fail fast, listing every missing or outdated tool
+notes = m.glob("*.txt")                   # sorted; ** recurses; raises m.NoMatchError on no match
+m.wc("-l", *notes)
+
+with m.spawn(m.sleep[30]) as job:         # background; job.pids, job.running, job.wait(), job.kill()
+    assert job.running                    # leaving the block kills it and its children
+
+outs = m.parallel((m.echo[n] for n in range(5)), jobs=3)  # Results in input order
+procs = m.ps("-o", "pid,comm").table()    # [{"PID": "1065", "COMM": "zsh"}, ...]
+token = m.secret("hunter2")
+m.echo(token, _trace=True)                # + echo ***  (0.00s, exit 0)
+```
+
+`table()` handles `ps`, `df`, `docker ps`, `kubectl get`, `systemctl`, `lsblk`
+and friends (multi-word headers, right-aligned numbers, empty cells);
+`table(columns=[...])` renames the columns.
+
 ## Remote: run it over there
 
 The same script logic, with the commands running on another machine, container
@@ -120,7 +157,16 @@ fleet = m.hosts("web1", "web2", "web3")      # every host at once
 print(fleet.uptime())                        # web1 | 10:02 up 3 days ...
 ```
 
-Trace, dry run and test fakes all show the remote command with `[web1]`.
+- **Targets:** `web1`, `deploy@web1`, `ssh://web1:2222`, `docker://api`,
+  `podman://api`, `kubectl://pod?namespace=prod&container=app&context=kind`.
+  ssh reuses one connection per host (ControlMaster) and never prompts.
+- **Groups** return a `GroupResult`: a mapping of host to `Result`, with
+  `.ok` and `.failed`. With `_check`, `m.GroupError` lists every failed host.
+  `fleet.get("/var/log/app.log")` fetches into `web1/`, `web2/`, and so on.
+- **Files:** `put` copies a file or directory and `get` a file (a directory with
+  `recursive=True`), byte for byte over any transport; `mode=` sets permissions.
+- Trace, dry run and test fakes all show the remote command with `[web1]`,
+  and `call.host` lets a test assert where it ran.
 
 Or point a whole, unmodified script at a host; its logic runs here, its
 commands run there (`_local=True` keeps a command on this machine):
