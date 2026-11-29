@@ -28,6 +28,8 @@ OPTION_NAMES = frozenset(
         "_trace",
         "_retry",
         "_remote",
+        "_sudo",
+        "_local",
     },
 )
 
@@ -63,11 +65,21 @@ def freeze_env(env: object) -> tuple[tuple[str, str | None], ...]:
 def current() -> Mapping[str, object]:
     """The options in effect for this context (thread / asyncio task).
 
-    ``MOLT_DRY_RUN=1`` / ``MOLT_TRACE=1`` in the environment are the lowest layer
-    of all, so a whole script can be dry-run or traced without touching its code.
+    ``MOLT_DRY_RUN=1``, ``MOLT_TRACE=1`` and ``MOLT_HOST=web1`` in the environment
+    are the lowest layer of all, so a whole script can be dry-run, traced or run
+    against a host without touching its code.
     """
     scope = _SCOPE.get()
-    from_env = {opt: True for var, opt in _ENV_SWITCHES.items() if opt not in scope and _truthy(os.environ.get(var))}
+    from_env: dict[str, object] = {
+        opt: True for var, opt in _ENV_SWITCHES.items() if opt not in scope and _truthy(os.environ.get(var))
+    }
+    if "_remote" not in scope and (target := os.environ.get("MOLT_HOST", "").strip()):
+        if "," in target:
+            raise ValueError(
+                f"MOLT_HOST names several hosts ({target}); run the script once per host with: "
+                f"python -m molt.fleet {target} script.py",
+            )
+        from_env["_remote"] = target
     return MappingProxyType({**scope, **from_env}) if from_env else scope
 
 
