@@ -37,7 +37,7 @@ from molt.command import (
     spawn,
     stream,
 )
-from molt.remote import Host, host, remote
+from molt.remote import Group, GroupError, GroupResult, Host, host, hosts, remote
 from molt.result import Result
 
 __version__: str = _version("python-molt")
@@ -46,6 +46,9 @@ __all__ = [
     "Command",
     "CommandError",
     "CommandNotFoundError",
+    "Group",
+    "GroupError",
+    "GroupResult",
     "Host",
     "Job",
     "MissingToolError",
@@ -59,6 +62,7 @@ __all__ = [
     "cmd",
     "glob",
     "host",
+    "hosts",
     "options",
     "parallel",
     "pipe",

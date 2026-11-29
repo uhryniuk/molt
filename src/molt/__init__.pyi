@@ -27,8 +27,12 @@ from molt.command import parallel as parallel
 from molt.command import pipe as pipe
 from molt.command import spawn as spawn
 from molt.command import stream as stream
+from molt.remote import Group as Group
+from molt.remote import GroupError as GroupError
+from molt.remote import GroupResult as GroupResult
 from molt.remote import Host as Host
 from molt.remote import host as host
+from molt.remote import hosts as hosts
 from molt.remote import remote as remote
 from molt.result import Result as Result
 
@@ -38,6 +42,9 @@ __all__ = [
     "Command",
     "CommandError",
     "CommandNotFoundError",
+    "Group",
+    "GroupError",
+    "GroupResult",
     "Host",
     "Job",
     "MissingToolError",
@@ -51,6 +58,7 @@ __all__ = [
     "cmd",
     "glob",
     "host",
+    "hosts",
     "options",
     "parallel",
     "pipe",
