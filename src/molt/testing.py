@@ -323,8 +323,12 @@ class Fake(_Backend):
         tb: TracebackType | None,
     ) -> None:
         """Uninstall, then fail on unexpected calls or unused rules."""
+        self.close(verify=exc_type is None)
+
+    def close(self, *, verify: bool = True) -> None:
+        """Uninstall the fake; with ``verify``, fail on unexpected calls or unused rules."""
         set_backend(self._previous)
-        if exc_type is not None:
+        if not verify:
             return
         if self.unexpected:
             # The script may have swallowed the error; the test must still fail.
