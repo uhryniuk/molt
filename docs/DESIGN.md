@@ -189,7 +189,8 @@ Argv is always `path, *bound, *flags, *positionals`, so flags follow bound
 subcommands (`git status --short`), precede operands (BSD `ls -l dir`), and stay
 before images in `docker run --rm img`. Keyword arguments become flags:
 `x=True → -x`, `n=5 → -n 5`, `color="auto" → --color=auto`,
-`dry_run=True → --dry-run`, `False`/`None` → omitted. Keywords starting with
+`dry_run=True → --dry-run`, `False`/`None` → omitted, and a trailing `_` for
+Python keywords (`for_="Ready" → --for=Ready`). Keywords starting with
 `_` are **reserved for molt options**. Unknown ones raise `TypeError`, and they
 are never passed to the program.
 
@@ -247,6 +248,15 @@ iteration semantics, and byte-exact data. `tests/functional/test_parity.py`
 runs every scenario against real programs and against Python stand-ins, with
 one expected answer for both.
 
+### I14 Remote keeps the guarantees
+A command run through a remote transport (`_remote`, `molt.remote`, `molt.host`)
+behaves as if run on the target: arguments arrive literally (shell transports
+such as ssh `shlex.quote` every token into the one string they forward; exec
+transports such as `docker`/`kubectl exec` pass the argv list), `_cwd`/`_env`
+apply on the target, and stdin, stdout, stderr and exit status are the
+target's. Trace, dry run and test fakes see the target-side command and its
+host, never the transport plumbing.
+
 ## 4. Architecture
 
 ```
@@ -259,6 +269,7 @@ src/molt/
   _helpers.py   glob() and require(): in-process helpers; require probes through Command
   _secrets.py   secret(): value registry; redact() is applied wherever molt displays a command
   testing.py    fake(): rules, replies, recorded calls; plugs into _execute()/resolve() (§8)
+  remote.py     transports (Ssh, Exec), remote(), host(); wrap a command for its target (§9)
   _builtins.py  cd, pwd, export, env, which, path_executables, SHADOWED
 ```
 
@@ -372,10 +383,40 @@ iteration, `_out` callbacks and files, `_err=STDOUT`, `_check`, and
 
 Guaranteed by invariant I13 and checked by `tests/functional/test_parity.py`.
 
-## 9. Decision log
+## 9. Remote execution (`molt.remote`)
+
+```python
+import molt as m
+
+with m.remote("deploy@web1"):                # every command in here runs on web1
+    m.git.pull(_cwd="/srv/app")
+    m.systemctl.restart("api")
+
+web = m.host("web1")                         # explicit handle
+web.df("-h")
+api = m.host("docker://api")                 # docker/podman/kubectl exec too
+```
+
+| Question | Decision |
+|---|---|
+| Shape | `_remote` is an ordinary option, so `with m.remote(...)` is an options scope, `m.host(...)` returns Commands with it baked in, and `_remote=` per call overrides (I12). |
+| Targets | `"web1"`, `"user@web1"`, `"ssh://user@web1:2222?identity=..."`, `"docker://c"`, `"podman://c"`, `"kubectl://pod?namespace=&container=&context="`, a bound Command used as an exec prefix, or a `Transport` object. One string format, which `MOLT_HOST` (T042) will reuse. |
+| Quoting | ssh forwards one string to a remote shell: every token is `shlex.quote`d (I2 holds remotely; a POSIX login shell is assumed). exec transports keep the argv; a cwd uses a constant `sh -c 'cd "$1" && shift && exec "$@"'` with values as parameters. |
+| cwd / env | `_cwd`/`_env` apply on the target (`cd X && env -u Y K=V cmd`); nothing local changes. `m.cd`/`m.export` stay local builtins. |
+| Lookup | Inside a remote scope, names aren't looked up locally; use `m.require(...)` to check the target. |
+| Speed | OpenSSH connection sharing (`ControlMaster=auto`, `ControlPersist=60s`), plus `BatchMode=yes` so scripts never hang on a prompt. No paramiko. |
+| Pipelines | Each stage runs on the target; data between stages flows through this machine (one transport process per stage). |
+| Fakes, dry run, trace | All show the target-side command and `[host]`; `Call.host` records the target. Secrets are redacted in the forwarded string's display. |
+| Known limits | Killing a local ssh doesn't always stop the remote process without a pty (`_tty`); the ssh command line (and so any secret in it) is visible in local `ps`. |
+
+## 10. Decision log
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-29: Remote execution as an option (spike T037, T038; I14).** Reusing
+  the option machinery gives scoping, baking, precedence, trace, dry run,
+  secrets and fakes for free. Transports only answer "what local argv runs this
+  there". Plain OpenSSH, not paramiko: zero dependencies, real `~/.ssh/config`.
 - **2026-11-29: `m.parallel()` (T036).** Built on `spawn` (each item is a Job),
   so cancellation can kill running work. Scoped options reach worker threads
   via `contextvars.copy_context`. With `_check` it fails fast: the first failure

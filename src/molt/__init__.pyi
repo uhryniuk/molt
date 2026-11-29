@@ -26,6 +26,9 @@ from molt.command import parallel as parallel
 from molt.command import pipe as pipe
 from molt.command import spawn as spawn
 from molt.command import stream as stream
+from molt.remote import Host as Host
+from molt.remote import host as host
+from molt.remote import remote as remote
 from molt.result import Result as Result
 
 __version__: str
@@ -33,6 +36,7 @@ __all__ = [
     "STDOUT",
     "Command",
     "CommandNotFoundError",
+    "Host",
     "Job",
     "MissingToolError",
     "NoMatchError",
@@ -44,9 +48,11 @@ __all__ = [
     "bake",
     "cmd",
     "glob",
+    "host",
     "options",
     "parallel",
     "pipe",
+    "remote",
     "require",
     "secret",
     "spawn",

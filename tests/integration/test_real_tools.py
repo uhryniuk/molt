@@ -43,3 +43,81 @@ def test_k8s_health_reports_crashloop_with_logs(run_example, crashing_pod):
     assert r, "crashing pod never showed up with logs"
     assert r.returncode == 1
     assert f"default/{crashing_pod}" in r.stdout
+
+
+# Remote execution against real transports (I2, I14) ---------------------------------
+
+ARGS = ["$HOME", "*", "a;b", "`id`", "$(id)", "x > y", "it's", 'say "hi"', ""]
+
+
+@pytest.fixture
+def container():
+    name = "molt-it-exec"
+    molt.docker.run("alpine:3.20", "sleep", "300", d=True, rm=True, name=name, _check=True)
+    yield name
+    molt.docker.rm(name, force=True)
+
+
+def test_docker_exec_transport(container, tmp_path):
+    with molt.remote(f"docker://{container}"):
+        assert molt.printf("%s\\n", *ARGS).lines() == ARGS
+        assert molt.pwd(_cwd="/tmp").stdout == "/tmp\n"
+        assert molt.sh("-c", 'echo "$A"', _env={"A": "from env"}).stdout == "from env\n"
+        assert molt.sh("-c", "exit 4").returncode == 4
+
+
+@pytest.fixture
+def pod():
+    kubectl = molt.kubectl
+    kubectl.run["molt-exec"]("--", "sleep", "300", image="busybox:1.36", restart="Never", _check=True)
+    kubectl.wait("pod/molt-exec", for_="condition=Ready", timeout="180s", _check=True)
+    yield "molt-exec"
+    kubectl.delete.pod("molt-exec", wait="false")
+
+
+def test_kubectl_exec_transport(pod):
+    with molt.remote(f"kubectl://{pod}?namespace=default"):
+        assert molt.printf("%s\\n", *ARGS).lines() == ARGS
+        assert molt.pwd(_cwd="/tmp").stdout == "/tmp\n"
+
+
+@pytest.fixture
+def sshd(tmp_path):
+    key = tmp_path / "id_ed25519"
+    molt.ssh_keygen(t="ed25519", N="", f=key, q=True, _check=True)
+    molt.docker.run(
+        "lscr.io/linuxserver/openssh-server:latest",
+        d=True,
+        rm=True,
+        name="molt-it-sshd",
+        p="127.0.0.1:2222:2222",
+        e=f"PUBLIC_KEY={key.with_suffix('.pub').read_text().strip()}",
+        _check=True,
+    )
+    from molt.remote import Ssh
+
+    target = Ssh(
+        "linuxserver.io@127.0.0.1",
+        2222,
+        str(key),
+        (
+            ("StrictHostKeyChecking", "no"),
+            ("UserKnownHostsFile", "/dev/null"),
+            ("ControlPath", str(tmp_path / "cm-%C")),
+            ("LogLevel", "ERROR"),
+        ),
+    )
+    molt.true(_remote=target, _retry=molt.Retry(times=30, delay=1, backoff=1), _check=True)  # wait for sshd
+    yield target
+    molt.docker.rm("molt-it-sshd", force=True)
+
+
+def test_ssh_transport(sshd):
+    web = molt.host(sshd)
+    assert web.printf("%s\\n", *ARGS).lines() == ARGS
+    assert web.pwd(_cwd="/tmp").stdout == "/tmp\n"
+    assert web.sh("-c", 'echo "$A-${B:-unset}"', _env={"A": "x y", "B": None}).stdout == "x y-unset\n"
+    assert ("over ssh\n" | web.cat).stdout == "over ssh\n"
+    assert web.sh("-c", "exit 5").returncode == 5
+    with molt.remote(sshd):
+        assert (molt.printf["b\\na\\n"] | molt.sort)().lines() == ["a", "b"]

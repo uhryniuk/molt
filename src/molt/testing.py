@@ -66,6 +66,8 @@ class Call:
     env: Mapping[str, str | None] = field(default_factory=dict[str, str | None])
     """Only the ``_env`` overrides (merged across layers), not the whole environment."""
     timeout: float | None = None
+    host: str | None = None
+    """The remote target's label (``web1``), or None for a local command."""
 
     @property
     def program(self) -> str:
@@ -90,7 +92,7 @@ class Call:
         """Dataclass-style repr with secrets redacted."""
         return redact(
             f"Call(argv={self.argv!r}, stdin={self.stdin!r}, cwd={self.cwd!r}, env={self.env!r}, "
-            f"timeout={self.timeout!r})",
+            f"timeout={self.timeout!r}, host={self.host!r})",
         )
 
 
@@ -297,13 +299,8 @@ class Fake(_Backend):
             data = b"" if isinstance(stdin, int) else _bytes(cast("str | bytes", stdin.read()))
         returncode, stderr = 0, b""
         for stage in stages:
-            call = Call(
-                stage.argv,
-                data,
-                os.fspath(stage.proc.cwd) if stage.proc.cwd is not None else None,
-                dict(stage.proc.overrides),
-                timeout,
-            )
+            cwd = stage.remote_cwd or (os.fspath(stage.proc.cwd) if stage.proc.cwd is not None else None)
+            call = Call(stage.view or stage.argv, data, cwd, dict(stage.proc.overrides), timeout, stage.host)
             with self._lock:
                 self.calls.append(call)
             if call.program in self._allowed or (self.recording and not self._matching(call)):

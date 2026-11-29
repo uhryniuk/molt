@@ -58,10 +58,13 @@ class CommandNotFoundError(AttributeError):
 def _flag(key: str, value: object) -> list[str]:
     """Map one keyword argument to argv flags (I6).
 
-    ``n=5 -> ["-n", "5"]``, ``color="auto" -> ["--color=auto"]``, ``all=True -> ["--all"]``.
+    ``n=5 -> ["-n", "5"]``, ``color="auto" -> ["--color=auto"]``, ``all=True -> ["--all"]``,
+    and a trailing ``_`` for Python keywords: ``for_="Ready" -> ["--for=Ready"]``.
     """
     if value is False or value is None:
         return []
+    if key.endswith("_"):  # Python keywords as flags: for_="x" -> --for=x, class_ -> --class
+        key = key[:-1]
     if len(key) == 1:
         return [f"-{key}"] if value is True else [f"-{key}", str(value)]
     opt = f"--{key.replace('_', '-')}"
@@ -153,6 +156,9 @@ class _Stage:
 
     argv: tuple[str, ...]
     proc: _Proc
+    view: tuple[str, ...] | None = None  # remote: the command as the target runs it
+    host: str | None = None  # remote: the target's label
+    remote_cwd: str | None = None  # remote: cwd on the target
 
 
 def _environment(overrides: Mapping[str, str | None] | None) -> dict[str, str] | None:
@@ -169,6 +175,15 @@ def _environment(overrides: Mapping[str, str | None] | None) -> dict[str, str] |
 
 
 def _stage(argv: list[str], o: Mapping[str, object]) -> _Stage:
+    overrides = freeze_env(o["_env"]) if o.get("_env") is not None else ()
+    if (target := o.get("_remote")) is not None:
+        from molt.remote import transport
+
+        remote = transport(target)
+        cwd = os.fspath(cast("str | os.PathLike[str]", o["_cwd"])) if o.get("_cwd") is not None else None
+        wrapped = remote.wrap(tuple(argv), cwd, overrides, tty=bool(o.get("_tty")))
+        # Locally we only run the transport (ssh, docker exec ...): no local cwd/env.
+        return _Stage(tuple(wrapped), _Proc(overrides=overrides), tuple(argv), remote.label, cwd)
     return _Stage(
         tuple(argv),
         _Proc(
@@ -260,7 +275,8 @@ def _render(stages: list[_Stage], o: Mapping[str, object]) -> str:
         prefix = " ".join(env) + " " if env else ""
         if any(e.startswith("-u ") for e in env):
             prefix = "env " + prefix
-        words.append(prefix + shlex.join([Path(stage.argv[0]).name, *stage.argv[1:]]))
+        argv = stage.view or stage.argv
+        words.append(prefix + shlex.join([Path(argv[0]).name, *argv[1:]]))
     line = " | ".join(words)
     source, out, err = o.get("_in"), o.get("_out"), o.get("_err")
     if isinstance(source, (str, bytes, Result)):
@@ -274,8 +290,10 @@ def _render(stages: list[_Stage], o: Mapping[str, object]) -> str:
         line += " 2>&1"
     elif err is not None and not callable(err):
         line += f" 2{'>>' if o.get('_append') else '>'} {_shown(err)}"
-    if (cwd := stages[-1].proc.cwd) is not None:
+    if (cwd := stages[-1].remote_cwd or stages[-1].proc.cwd) is not None:
         line = f"cd {_shown(cwd)} && {line}"
+    if (host := stages[-1].host) is not None:
+        line = f"[{host}] {line}"
     return redact(line)
 
 
@@ -611,6 +629,7 @@ class Command:
         _dry_run: bool | None = None,
         _trace: bool | None = None,
         _retry: int | Retry | None = None,
+        _remote: object = None,
         **flags: object,
     ) -> Result:
         """Run the command to completion.
@@ -644,6 +663,9 @@ class Command:
             _retry: Retry on failure: a number of retries, or ``molt.Retry(...)``
                 for delay, backoff, which exit codes, and timeouts. ``_check``
                 applies to the final attempt only.
+            _remote: Run on another machine or container instead: a host such as
+                ``"deploy@web1"``, a URL (``"docker://api"``,
+                ``"kubectl://pod?namespace=x"``) or a transport. See ``molt.remote``.
             **flags: Keyword flags. Names starting with ``_`` are reserved for molt.
 
         Returns:
@@ -670,6 +692,7 @@ class Command:
             "_dry_run": _dry_run,
             "_trace": _trace,
             "_retry": _retry,
+            "_remote": _remote,
         }
         return self._run(args, flags, {k: v for k, v in given.items() if v is not None})
 
@@ -769,6 +792,7 @@ class Pipeline:
         _dry_run: bool | None = None,
         _trace: bool | None = None,
         _retry: int | Retry | None = None,
+        _remote: object = None,
     ) -> Result:
         """Run every stage to completion.
 
@@ -788,6 +812,7 @@ class Pipeline:
             "_dry_run": _dry_run,
             "_trace": _trace,
             "_retry": _retry,
+            "_remote": _remote,
         }
         return self._run((), {}, {k: v for k, v in given.items() if v is not None})
 
@@ -1124,6 +1149,9 @@ def resolve(name: str, *, exact: bool = False) -> Command:
     Raises:
         CommandNotFoundError: No matching executable is on $PATH.
     """
+    if current().get("_remote") is not None:
+        # The program lives on the target; there's nothing to look up locally.
+        return Command(name if exact or "_" not in name else name.replace("_", "-"), name)
     candidates = (name,) if exact else (name, name.replace("_", "-"))
     for candidate in candidates:
         path = _backend.which(candidate) if _backend is not None else shutil.which(candidate)

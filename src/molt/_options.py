@@ -14,7 +14,21 @@ from types import MappingProxyType, TracebackType
 from typing import Self, cast
 
 OPTION_NAMES = frozenset(
-    {"_in", "_out", "_err", "_append", "_cwd", "_env", "_timeout", "_tty", "_check", "_dry_run", "_trace", "_retry"},
+    {
+        "_in",
+        "_out",
+        "_err",
+        "_append",
+        "_cwd",
+        "_env",
+        "_timeout",
+        "_tty",
+        "_check",
+        "_dry_run",
+        "_trace",
+        "_retry",
+        "_remote",
+    },
 )
 
 _EMPTY: Mapping[str, object] = MappingProxyType({})
@@ -91,6 +105,7 @@ def options(
     dry_run: bool | None = None,
     trace: bool | None = None,
     retry: object = None,
+    remote: object = None,
 ) -> Scope:
     """Set default process options for the current context.
 
@@ -112,6 +127,7 @@ def options(
         trace: Print each command with its duration and exit status after it runs,
             like ``set -x`` (``MOLT_TRACE=1`` does this for a whole script).
         retry: Retry failing commands: a number of retries or ``molt.Retry(...)``.
+        remote: Run commands on another machine or container (see ``molt.remote``).
     """
     layer = {
         "_check": check,
@@ -121,5 +137,6 @@ def options(
         "_dry_run": dry_run,
         "_trace": trace,
         "_retry": retry,
+        "_remote": remote,
     }
     return Scope({k: v for k, v in layer.items() if v is not None})
