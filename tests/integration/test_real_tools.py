@@ -131,3 +131,10 @@ def test_put_get_over_real_transports(sshd, container, tmp_path):
         assert target.stat("-c", "%a %s", "/tmp/molt-it/blob.bin").stdout.strip() == f"600 {len(payload)}"
         target.get("/tmp/molt-it/blob.bin", tmp_path / "back.bin")
         assert (tmp_path / "back.bin").read_bytes() == payload
+
+
+def test_real_sudo():
+    if not molt.sudo("-n", "true"):
+        pytest.skip("no passwordless sudo here")
+    assert molt.id("-u", _sudo=True).stdout == "0\n"
+    assert molt.sh("-c", 'echo "$MOLT_X"', _sudo=True, _env={"MOLT_X": "through sudo"}).stdout == "through sudo\n"

@@ -106,6 +106,7 @@ def options(
     trace: bool | None = None,
     retry: object = None,
     remote: object = None,
+    sudo: bool | str | None = None,
 ) -> Scope:
     """Set default process options for the current context.
 
@@ -128,6 +129,7 @@ def options(
             like ``set -x`` (``MOLT_TRACE=1`` does this for a whole script).
         retry: Retry failing commands: a number of retries or ``molt.Retry(...)``.
         remote: Run commands on another machine or container (see ``molt.remote``).
+        sudo: Run commands as root (``True``) or as a user (``"deploy"``).
     """
     layer = {
         "_check": check,
@@ -138,5 +140,6 @@ def options(
         "_trace": trace,
         "_retry": retry,
         "_remote": remote,
+        "_sudo": sudo,
     }
     return Scope({k: v for k, v in layer.items() if v is not None})
