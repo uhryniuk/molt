@@ -48,6 +48,7 @@ markers = [
     "unit: isolated, no subprocesses (tests/unit)",
     "functional: runs real executables in-process (tests/functional)",
     "e2e: runs examples/ as scripts (tests/e2e)",
+    "integration: real docker/kubectl; skipped unless MOLT_INTEGRATION=1 (tests/integration)",
 ]
 
 [tool.coverage.report]

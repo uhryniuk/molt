@@ -1,0 +1,38 @@
+{
+ "items": [
+  {
+   "metadata": {
+    "name": "cp-0"
+   },
+   "status": {
+    "conditions": [
+     {
+      "type": "MemoryPressure",
+      "status": "False"
+     },
+     {
+      "type": "Ready",
+      "status": "True"
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "name": "worker-0"
+   },
+   "status": {
+    "conditions": [
+     {
+      "type": "MemoryPressure",
+      "status": "False"
+     },
+     {
+      "type": "Ready",
+      "status": "True"
+     }
+    ]
+   }
+  }
+ ]
+}

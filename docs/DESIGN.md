@@ -250,7 +250,7 @@ molt follows the layout and tooling of
 | Dependencies | zero at runtime, no extras. ★ Dev tools in uv `[dependency-groups]`, not published extras |
 | Lint | ruff, with armature's rule set (`I F COM N W E UP PLE PLW ANN G D B904`, google docstrings) ★ plus `B SIM RUF PT` |
 | Types | mypy `strict` ★ plus pyright strict, a `.pyi` stub, and stub-parity tests |
-| Tests | `tests/unit`, `tests/functional`, `tests/e2e` with markers, pytest-cov ★ plus invariant tags and design/plan drift tests |
+| Tests | `tests/unit`, `tests/functional`, `tests/e2e` with markers, pytest-cov ★ plus invariant tags, design drift tests, and `tests/integration` (real docker + a kind cluster in CI; e2e uses fake tools on `$PATH`) |
 | Commands | `Makefile`: `check`, `test`, `lint`, `fmt` ★ `make check` is the one gate |
 | CI | GitHub Actions on ubuntu and macos ★ plus a job without jc installed (proves I9) |
 | Release | python-semantic-release, conventional commits ★ PyPI trusted publishing (no API token) |
