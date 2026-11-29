@@ -1,6 +1,7 @@
 """List, show and run molt's examples.
 
 python -m molt.examples                    # every example, by category
+python -m molt.examples testing            # one category
 python -m molt.examples failures           # print its source
 python -m molt.examples failures --run     # run it in a scratch directory
 python -m molt.examples --covers _check    # examples that show a feature
@@ -13,7 +14,7 @@ import argparse
 import sys
 from collections.abc import Sequence
 
-from molt.examples import HERE, Example, discover, find, sandbox
+from molt.examples import HERE, ORDER, Example, discover, find, sandbox
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -34,8 +35,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not examples:
             print(f"no example covers {ns.covers!r}", file=sys.stderr)
             return 1
-    if ns.example is None:
-        _list(examples)
+    if ns.example is None or (ns.example in ORDER and not ns.run):
+        _list([ex for ex in examples if ns.example in (None, ex.category)])
         return 0
     if extra and not ns.run:
         parser.error(f"unrecognized arguments: {' '.join(extra)}")

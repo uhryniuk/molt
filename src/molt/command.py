@@ -56,6 +56,8 @@ class CommandError(subprocess.CalledProcessError):
 
     A ``subprocess.CalledProcessError`` (catch either), but readable: the last
     lines of stderr are part of ``str(e)``, so a traceback says *why*.
+
+    See: python -m molt.examples failures
     """
 
     def __str__(self) -> str:
@@ -67,7 +69,10 @@ class CommandError(subprocess.CalledProcessError):
 
 
 class CommandNotFoundError(AttributeError):
-    """Raised when a name does not resolve to an executable on $PATH."""
+    """Raised when a name does not resolve to an executable on $PATH.
+
+    See: python -m molt.examples run
+    """
 
 
 def _flag(key: str, value: object) -> list[str]:
@@ -360,6 +365,8 @@ class Retry:
         backoff: Multiplier applied to the delay after each retry.
         on: Exit codes worth retrying; None means any non-zero exit.
         timeouts: Also retry when ``_timeout`` expires.
+
+    See: python -m molt.examples retry
     """
 
     times: int = 3
@@ -633,6 +640,8 @@ class Command:
 
     Every public attribute name is a potential subcommand, so the fields are
     underscore-prefixed (like ``namedtuple._fields``) and read-only.
+
+    See: python -m molt.examples subcommands
     """
 
     _name: str
@@ -680,6 +689,7 @@ class Command:
 
         Argv is ``path, *bound, *flags, *args``; keyword arguments become flags (I6).
         Options left as None fall back to baked options, then ``molt.options`` (I12).
+        Every option has a runnable example: ``python -m molt.examples --covers _retry``.
 
         Args:
             *args: Positional arguments, converted with ``str``/``os.fspath``.
@@ -833,6 +843,8 @@ class Pipeline:
         count()                      # Result
         count > "count.txt"          # every Command operator works on a Pipeline
         for line in molt.tail["-f", "log"] | molt.grep["ERROR"]: ...
+
+    See: python -m molt.examples piping
     """
 
     _stages: tuple[Command, ...]
@@ -937,6 +949,8 @@ def pipe(*parts: Command | Pipeline) -> Pipeline:
 
     Raises:
         ValueError: Fewer than two stages.
+
+    See: python -m molt.examples piping
     """
     stages = tuple(c for part in parts for c in (part._stages if isinstance(part, Pipeline) else (part,)))
     if len(stages) < 2:
@@ -950,6 +964,8 @@ class Job:
     Use it as a context manager to guarantee cleanup: the process (and anything it
     started) is killed when the block exits, even on an exception. Jobs still
     running at interpreter exit are killed too.
+
+    See: python -m molt.examples spawn
     """
 
     def __init__(self, target: Command | Pipeline, args: tuple[object, ...], flags: Mapping[str, object]) -> None:
@@ -1071,6 +1087,8 @@ def spawn(target: Command | Pipeline, *args: object, **flags: object) -> Job:
         with m.spawn(m.kubectl.port_forward["svc/api", "8080:80"]):
             m.curl("-fsS", "localhost:8080/health", _retry=5)
         # the port-forward is gone here, even if curl raised
+
+    See: python -m molt.examples spawn
     """
     return Job(target, args, flags)
 
@@ -1089,6 +1107,8 @@ def parallel(targets: Iterable[Command | Pipeline], *, jobs: int = 8, **options:
     Raises:
         molt.CommandError: The first failure (unless ``_check`` is False or ``"warn"``).
         ValueError: ``jobs`` is less than 1.
+
+    See: python -m molt.examples parallel
     """
     if unknown := sorted({k for k in options if k.startswith("_")} - OPTION_NAMES):
         raise TypeError(f"unknown molt option(s): {', '.join(unknown)}")
@@ -1166,6 +1186,8 @@ def stream(target: Command | Pipeline, **options: object) -> Iterator[str]:
         for line in molt.stream(molt.tail["-f", "app.log"]):
             if "ready" in line:
                 break                # tail is killed here
+
+    See: python -m molt.examples streaming
     """
     if unknown := sorted(options.keys() - OPTION_NAMES):
         raise TypeError(f"unknown molt option(s): {', '.join(unknown)}")
@@ -1210,6 +1232,8 @@ def bake(cmd: Command, *args: object, **kwargs: object) -> Command:
     Example:
         repo = molt.bake(molt.git, C="~/src/molt")   # git -C ~/src/molt ...
         probe = molt.bake(molt.git, _check=False)    # failures come back as Results
+
+    See: python -m molt.examples failures
     """
     opts = {k: v for k, v in kwargs.items() if k.startswith("_")}
     if unknown := sorted(opts.keys() - OPTION_NAMES):

@@ -14,11 +14,17 @@ from molt.command import CommandNotFoundError, resolve
 
 
 class NoMatchError(FileNotFoundError):
-    """``m.glob`` matched nothing (like bash's ``failglob``)."""
+    """``m.glob`` matched nothing (like bash's ``failglob``).
+
+    See: python -m molt.examples globbing
+    """
 
 
 class MissingToolError(RuntimeError):
-    """``m.require`` found tools missing or too old; the message lists all of them."""
+    """``m.require`` found tools missing or too old; the message lists all of them.
+
+    See: python -m molt.examples require
+    """
 
 
 def glob(
@@ -37,6 +43,8 @@ def glob(
 
     Raises:
         NoMatchError: Nothing matched and ``missing_ok`` isn't set.
+
+    See: python -m molt.examples globbing
     """
     text = os.fspath(pattern)
     root = current().get("_cwd")
@@ -91,6 +99,8 @@ def require(*specs: str) -> dict[str, str | None]:
     Raises:
         MissingToolError: Listing every missing tool and every failed version check.
         ValueError: A spec isn't understood.
+
+    See: python -m molt.examples require
     """
     problems: list[str] = []
     found: dict[str, str | None] = {}

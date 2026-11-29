@@ -241,7 +241,7 @@ def test_deploy(molt_fake):
   runs the real tools once and saves what they did; after that the test replays
   the file with no tools needed. Delete the file to re-record.
 
-Each recipe ships with its tests, e.g. [`recipes/k8s_health`](src/molt/examples/recipes/k8s_health/test_k8s_health.py).
+More in `python -m molt.examples testing`, and each recipe ships with its tests, e.g. [`k8s_health`](src/molt/examples/recipes/k8s_health/test_k8s_health.py).
 
 ## Gotchas
 
@@ -257,7 +257,19 @@ Each recipe ships with its tests, e.g. [`recipes/k8s_health`](src/molt/examples/
 
 ## Examples
 
-Whole scripts in [`recipes/`](src/molt/examples/recipes/):
+Every feature has a small, runnable example, installed with molt. Each one
+prints what the comments say: the tests check it.
+
+```sh
+python -m molt.examples                  # list them: basics, options, toolkit, remote, testing, recipes
+python -m molt.examples testing          # list one category
+python -m molt.examples failures         # read one
+python -m molt.examples failures --run   # run it in a scratch directory
+python -m molt.examples --covers _retry  # find the example for a feature
+```
+
+Browse them in [`src/molt/examples/`](src/molt/examples/README.md). Whole scripts
+live in `recipes/`, each with its tests, and run on your own files:
 
 ```sh
 python -m molt.examples.recipes.count_py src         # find | wc -l, iterating lines
@@ -271,7 +283,8 @@ python -m molt.examples.recipes.k8s_health           # bake --context, kubectl J
 ## Development
 
 ```sh
-make check  # ruff, mypy + pyright (strict), and the tests: exactly what CI runs
+make check     # ruff, mypy + pyright (strict), and the tests: exactly what CI runs
+make examples  # regenerate the examples index and llms.txt after changing an example
 ```
 
 The design, invariants and decision log live in [docs/DESIGN.md](docs/DESIGN.md).

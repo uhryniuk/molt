@@ -83,6 +83,8 @@ def cmd(name: str) -> Command:
 
     Raises:
         CommandNotFoundError: No executable with that exact name is on $PATH.
+
+    See: python -m molt.examples run
     """
     return resolve(name, exact=True)
 

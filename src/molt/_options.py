@@ -139,6 +139,7 @@ def options(
     Applies immediately (handy at the top of a script); as a context manager it
     is undone on exit. Context-local, so threads and asyncio tasks don't leak
     into each other, unlike ``molt.cd``/``molt.export``, which change the process.
+    Each one has a runnable example: ``python -m molt.examples --covers "options(retry)"``.
 
     Example:
         with molt.options(check=False, cwd="build"):
@@ -158,6 +159,8 @@ def options(
         retry: Retry failing commands: a number of retries or ``molt.Retry(...)``.
         remote: Run commands on another machine or container (see ``molt.remote``).
         sudo: Run commands as root (``True``) or as a user (``"deploy"``).
+
+    See: python -m molt.examples failures
     """
     layer = {
         "_check": check,

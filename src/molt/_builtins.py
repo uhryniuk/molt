@@ -43,6 +43,8 @@ def cd(path: str | os.PathLike[str] = "~") -> DirChange:
     Example:
         with molt.cd("/tmp"):
             molt.ls()
+
+    See: python -m molt.examples cd_export
     """
     previous = Path.cwd()
     os.chdir(Path(path).expanduser())
@@ -91,6 +93,8 @@ def export(**variables: str | None) -> EnvChange:
     Applies immediately; as a context manager it restores the previous values
     on exit. Like ``cd``, this changes the whole process; for one command use
     ``_env=``, for a context-local default use ``molt.options(env=...)``.
+
+    See: python -m molt.examples cd_export
     """
     return EnvChange(variables)
 

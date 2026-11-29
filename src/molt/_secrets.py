@@ -17,7 +17,10 @@ _values: set[str] = set()
 
 
 class Secret(str):
-    """A str whose value molt redacts everywhere it shows commands."""
+    """A str whose value molt redacts everywhere it shows commands.
+
+    See: python -m molt.examples secret
+    """
 
     __slots__ = ()
 
@@ -32,6 +35,8 @@ def secret(value: str) -> Secret:
     Example:
         token = m.secret(os.environ["DEPLOY_TOKEN"])
         m.curl(url, H=f"Authorization: Bearer {token}")   # trace shows Bearer ***
+
+    See: python -m molt.examples secret
     """
     if value:
         with _lock:

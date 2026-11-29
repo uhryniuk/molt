@@ -425,6 +425,13 @@ api = m.host("docker://api")                 # docker/podman/kubectl exec too
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-29: Examples ship in the package, Go-style (M11).** An agent working
+  in a user's project only sees molt in site-packages, so the examples live in
+  `molt/examples/` with `python -m molt.examples` to list, read and run them.
+  Each ends with an `# Output:` block that tests check (like Go's testable
+  examples), and a `Covers:` header; a test requires every option, public name,
+  operator and testing API to be covered, every public docstring to point at
+  its example, and the generated index and `llms.txt` to be current.
 - **2026-11-29: Failures raise by default; `_check="warn"` prints (I4).** A
   failing command used to return quietly, so `git log` outside a repo printed
   nothing at all. Errors now propagate like any Python error and the user

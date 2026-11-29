@@ -7,6 +7,7 @@ without an example that shows it fails here.
 from __future__ import annotations
 
 import inspect
+import re
 
 import pytest
 
@@ -206,3 +207,48 @@ def test_sandbox_without_git(monkeypatch):
     with sandbox() as root:
         assert not (root / ".git").exists()
         assert (root / "in.txt").is_file()
+
+
+# Pointers from the code to the examples -----------------------------------------------
+
+POINTED = (
+    [(n, getattr(molt, n)) for n in molt.__all__ if n not in ("__builtin__", "STDOUT")]
+    + [(n, getattr(molt.testing, n)) for n in molt.testing.__all__ if n != "ANY"]
+    + [(n, getattr(molt.__builtin__, n)) for n in ("cd", "export")]
+)
+
+
+@pytest.mark.parametrize(("token", "obj"), POINTED, ids=[n for n, _ in POINTED])
+def test_public_docstrings_point_at_an_example_that_covers_them(token: str, obj: object):
+    doc = obj.__doc__ or ""
+    pointers = re.findall(r"See: python -m molt\.examples (\S+)", doc)
+    assert pointers, f"{token}'s docstring has no 'See: python -m molt.examples NAME' line"
+    assert all(token in find(name).covers for name in pointers), f"{token}: {pointers} don't cover it"
+
+
+def test_option_docs_point_at_examples():
+    assert "python -m molt.examples --covers _retry" in (molt.Command.__call__.__doc__ or "")
+    assert "python -m molt.examples --covers" in (molt.options.__doc__ or "")
+
+
+def test_generated_index_and_llms_txt_are_current():
+    from molt.examples._index import FILES
+
+    for path, build in FILES.items():
+        assert path.read_text() == build(), f"{path.name} is stale: run `make examples`"
+
+
+def test_index_main_writes_the_files(tmp_path, monkeypatch, capsys):
+    from molt.examples import _index
+
+    monkeypatch.setattr(_index, "FILES", {tmp_path / "README.md": _index.readme})
+    _index.main()
+    assert (tmp_path / "README.md").read_text().startswith("# molt examples\n")
+    assert "wrote" in capsys.readouterr().out
+
+
+def test_cli_lists_one_category(capsys):
+    code, out, _ = cli(capsys, "testing")
+    assert code == 0
+    assert out.startswith("testing/\n")
+    assert "basics/" not in out
