@@ -74,8 +74,8 @@ class Command:
         if _tty:
             if _in is not None:
                 raise ValueError("_in and _tty are mutually exclusive")
-            proc = subprocess.run(argv, check=False)
-            result = Result(tuple(argv), proc.returncode, "", "")
+            returncode = subprocess.run(argv, check=False).returncode
+            result = Result(tuple(argv), returncode, "", "")
         else:
             proc = subprocess.run(
                 argv,
@@ -87,7 +87,9 @@ class Command:
             )
             result = Result(tuple(argv), proc.returncode, proc.stdout, proc.stderr)
         if _check and not result.ok:
-            raise subprocess.CalledProcessError(proc.returncode, argv, proc.stdout, proc.stderr)
+            raise subprocess.CalledProcessError(
+                result.returncode, argv, result.stdout, result.stderr
+            )
         return result
 
     def __repr__(self) -> str:

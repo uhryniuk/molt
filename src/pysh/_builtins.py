@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 
@@ -50,4 +51,4 @@ def path_executables() -> list[str]:
 # Builtins that can't work as subprocesses (they mutate this process), so
 # `pysh.<name>` resolves to them instead of anything on $PATH.
 # (macOS ships a no-op /usr/bin/cd, for example.)
-SHADOWED = {"cd": cd, "export": export}
+SHADOWED: dict[str, Callable[..., object]] = {"cd": cd, "export": export}

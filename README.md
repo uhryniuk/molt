@@ -29,4 +29,5 @@ Non-zero exit codes don't raise; check `.ok` / `.returncode`, or pass `_check=Tr
 ```sh
 uv sync
 uv run pytest
+uv run mypy src tests
 ```
