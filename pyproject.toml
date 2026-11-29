@@ -102,7 +102,7 @@ module = ["jc", "jc.*"]
 ignore_missing_imports = true
 
 [tool.pyright]
-include = ["src"]
+include = ["src", "tests/unit/test_typing.py"]
 typeCheckingMode = "strict"
 pythonVersion = "3.14"
 reportIncompleteStub = false  # module __getattr__ is the whole point (I1)

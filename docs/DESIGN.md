@@ -59,7 +59,7 @@ keep it coherent (see I11):
 | `result \| cmd` | pipe stdout → stdin | `cmd(_in=result)` | `Result` |
 | `bool(result)` | exit status 0? | `result.ok` | `bool` |
 | `str(result)` | stdout | `result.stdout` | `str` |
-| `molt["name"]` | exact lookup | `molt.cmd("name")` (T008) | `Command` |
+| `molt["name"]` | exact lookup | `molt.cmd("name")` | `Command` |
 
 ### Proposed (decided by the operator spike, T010)
 
@@ -99,7 +99,8 @@ unknown ID.
 ### I1 Resolution
 `molt.<name>` looks up `$PATH` via `shutil.which` **at access time** (no cache,
 so `PATH` changes take effect immediately). If `name` isn't found, `name` with
-`_` → `-` is tried. `molt["name"]` looks up the exact name only. A miss raises
+`_` → `-` is tried. `molt.cmd("name")` (shorthand `molt["name"]`) looks up the
+exact name only, and never returns a builtin. A miss raises
 `CommandNotFoundError` (an `AttributeError`, so `hasattr` works). Dunder names never
 resolve to commands.
 
@@ -145,7 +146,7 @@ use `cmd[...]`, because the right side already ran without input.
 ### I8 Builtins
 All builtins live in `molt.__builtin__`. Only builtins that **must** run
 in-process (they mutate this process: `cd`, `export`) shadow `$PATH` at
-`molt.<name>` and `molt["name"]`. Everything else (`pwd`, `env`, `which`) still
+`molt.<name>`. `molt.cmd("cd")` / `molt["cd"]` still reach the real executable. Everything else (`pwd`, `env`, `which`) still
 resolves to the real executable.
 
 ### I9 Structured output is opt-in
@@ -156,7 +157,8 @@ the optional `jc` extra, defaulting to the command's name. The core package has
 ### I10 Types match runtime
 `src/molt/__init__.pyi` declares the full public API, and every operator
 type-checks precisely. Type checkers can't express `molt["name"]`, which is a
-known gap covered by `molt.cmd()` (T008).
+known gap covered by `molt.cmd()`. `tests/unit/test_typing.py` pins the types
+with `assert_type`, checked by both mypy and pyright.
 
 ### I11 Operators are sugar
 Every operator either runs now (→ `Result`) or binds (→ inert `Command`), and
@@ -232,6 +234,9 @@ molt follows the layout and tooling of
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-28: `molt.cmd(name)`; `molt[name]` is exact and never a builtin (I1, I8, I11).**
+  Typed spelling for the untypeable `molt[...]`, and an escape hatch to reach
+  executables that builtins shadow.
 - **2026-11-28: Attribute access binds subcommands (I3, I11; spike T006).**
   `molt.git.status(short=True)` → `git status --short`. The flags-placement bug
   was really "where does the subcommand go"; bound args come first, so no

@@ -2,7 +2,8 @@
 # must declare the full public API. Keep it in sync with __init__.py.
 #
 # Not expressible here: molt["name"]. Neither mypy nor pyright allow indexing
-# a module, even when the stub declares __getitem__.
+# a module, even when the stub declares __getitem__. molt.cmd("name") is the
+# typed spelling.
 
 from molt import _builtins as __builtin__
 from molt._builtins import cd as cd
@@ -12,7 +13,8 @@ from molt.command import CommandNotFoundError as CommandNotFoundError
 from molt.result import Result as Result
 
 __version__: str
-__all__ = ["Command", "CommandNotFoundError", "Result", "__builtin__"]
+__all__ = ["Command", "CommandNotFoundError", "Result", "__builtin__", "cmd"]
 
+def cmd(name: str) -> Command: ...
 def __getattr__(name: str) -> Command: ...
 def __dir__() -> list[str]: ...

@@ -60,7 +60,28 @@ def test_dir_lists_path_executables(fake_bin):
 @inv("I8")
 def test_only_process_mutating_builtins_shadow():
     assert molt.cd is molt.__builtin__.cd
-    assert molt["cd"] is molt.__builtin__.cd  # type: ignore[index]
     assert molt.export is molt.__builtin__.export
     assert isinstance(molt.pwd, molt.Command)
     assert isinstance(molt.env, molt.Command)
+
+
+@inv("I1", "I8")
+def test_exact_lookup_reaches_shadowed_executables(fake_bin):
+    fake = fake_bin("cd")
+    assert molt.cd is molt.__builtin__.cd
+    assert molt.cmd("cd")._path == str(fake)
+    assert molt["cd"]._path == str(fake)  # type: ignore[index]
+
+
+@inv("I1")
+def test_cmd_is_exact(fake_bin):
+    fake_bin("my-tool")
+    assert molt.cmd("my-tool")._name == "my-tool"
+    with pytest.raises(molt.CommandNotFoundError):
+        molt.cmd("my_tool")
+
+
+@inv("I11")
+def test_subscript_is_sugar_for_cmd(fake_bin):
+    fake_bin("my-tool")
+    assert molt["my-tool"] == molt.cmd("my-tool")  # type: ignore[index]

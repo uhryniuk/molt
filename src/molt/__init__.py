@@ -19,7 +19,19 @@ from molt.command import Command, CommandNotFoundError, resolve
 from molt.result import Result
 
 __version__: str = _version("python-molt")
-__all__ = ["Command", "CommandNotFoundError", "Result", "__builtin__"]
+__all__ = ["Command", "CommandNotFoundError", "Result", "__builtin__", "cmd"]
+
+
+def cmd(name: str) -> Command:
+    """The executable named exactly ``name``, e.g. ``molt.cmd("python3.12")`` (I1).
+
+    No ``_``→``-`` fallback and no builtins: ``molt.cmd("cd")`` is the program on
+    $PATH, not ``molt.cd``. ``molt["name"]`` is shorthand for this (I11).
+
+    Raises:
+        CommandNotFoundError: No executable with that exact name is on $PATH.
+    """
+    return resolve(name, exact=True)
 
 
 def __getattr__(name: str) -> Command | Callable[..., object]:
@@ -41,11 +53,9 @@ def __dir__() -> list[str]:
 
 class _MoltModule(ModuleType):
     # Modules can't define __getitem__ at module level, so swap the class.
-    def __getitem__(self, name: str) -> Command | Callable[..., object]:
-        """Look up a command by its exact name: molt["python3.12"], molt["["]."""
-        if name in __builtin__.SHADOWED:
-            return __builtin__.SHADOWED[name]
-        return resolve(name, exact=True)
+    def __getitem__(self, name: str) -> Command:
+        """Shorthand for ``molt.cmd(name)``: molt["python3.12"], molt["["]."""
+        return cmd(name)
 
 
 sys.modules[__name__].__class__ = _MoltModule
