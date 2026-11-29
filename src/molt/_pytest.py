@@ -10,11 +10,15 @@ Example:
 
     @pytest.mark.molt_fake(assert_all_called=False)
     def test_lenient(molt_fake): ...
+
+    @pytest.mark.molt_fake(record="tests/cassettes/deploy.json")
+    def test_recorded(molt_fake): ...  # records on the first run, replays after
 """
 
 from __future__ import annotations
 
 from collections.abc import Generator
+from typing import Any
 
 import pytest
 
@@ -25,7 +29,10 @@ _FAILED = pytest.StashKey[bool]()
 
 def pytest_configure(config: pytest.Config) -> None:
     """Register the marker so --strict-markers accepts it."""
-    config.addinivalue_line("markers", "molt_fake(assert_all_called=True): configure the molt_fake fixture")
+    config.addinivalue_line(
+        "markers",
+        "molt_fake(assert_all_called=True, record=None): configure the molt_fake fixture",
+    )
 
 
 @pytest.hookimpl(wrapper=True)
@@ -43,7 +50,7 @@ def pytest_runtest_makereport(
 def molt_fake(request: pytest.FixtureRequest) -> Generator[Fake]:
     """A ``molt.testing.fake()`` active for the test; verified at teardown if the test passed."""
     marker = request.node.get_closest_marker("molt_fake")
-    options: dict[str, bool] = dict(marker.kwargs) if marker else {}
+    options: dict[str, Any] = dict(marker.kwargs) if marker else {}
     sh = fake(**options)
     sh.__enter__()
     try:

@@ -65,6 +65,6 @@ jobs:
         with:
           wait: 180s
       - run: uv sync --locked
-      - run: uv run pytest tests/integration --no-cov -v
+      - run: uv run pytest tests/integration -v
         env:
           MOLT_INTEGRATION: "1"

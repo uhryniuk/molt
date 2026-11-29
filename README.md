@@ -110,6 +110,9 @@ def test_deploy(molt_fake):
   and so does a rule that was never used. `sh.allow("ls")` lets a program run for real.
 - Inside the fake, a program exists only if the test registered it, so
   `hasattr(molt, "docker")` is up to the test, not the machine.
+- `fake(record="tests/cassettes/deploy.json")` (or `@pytest.mark.molt_fake(record=...)`)
+  runs the real tools once and saves what they did; after that the test replays
+  the file with no tools needed. Delete the file to re-record.
 
 Each example ships with its tests, e.g. [`examples/k8s_health`](examples/k8s_health/test_k8s_health.py).
 

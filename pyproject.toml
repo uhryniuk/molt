@@ -38,14 +38,14 @@ module-name = "molt"
 
 [dependency-groups]
 dev = ["ruff>=0.14", "mypy>=2.4", "pyright>=1.1.400"]
-test = ["pytest>=9.2", "pytest-cov>=7.0", "pytest-xdist>=3.8"]
+test = ["pytest>=9.2", "coverage>=7.10", "pytest-xdist>=3.8"]
 
 [tool.uv]
 default-groups = ["dev", "test"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "examples"]
-addopts = "--strict-markers --cov=molt --cov-branch --cov-report=term-missing:skip-covered -q"
+addopts = "--strict-markers -q"
 markers = [
     "invariant(*ids): design invariant(s) from docs/DESIGN.md this test verifies",
     "unit: isolated, no subprocesses (tests/unit)",
@@ -54,7 +54,15 @@ markers = [
     "integration: real docker/kubectl; skipped unless MOLT_INTEGRATION=1 (tests/integration)",
 ]
 
+[tool.coverage.run]
+# Started before pytest (make test), because pytest imports molt early via the
+# molt_fake plugin entry point, before any pytest plugin could start coverage.
+source = ["molt"]
+branch = true
+
 [tool.coverage.report]
+show_missing = true
+skip_covered = true
 exclude_also = ["if TYPE_CHECKING:", "@overload", "raise NotImplementedError"]
 
 [tool.ruff]

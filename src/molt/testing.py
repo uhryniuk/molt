@@ -106,10 +106,18 @@ class Rule:
     """A registered fake. Build replies by chaining; a sequence repeats its last step."""
 
     def __init__(
-        self, program: str, args: tuple[Token, ...], flags: tuple[tuple[str, ...], ...], *, exact: bool, optional: bool
+        self,
+        program: str,
+        args: tuple[Token, ...],
+        flags: tuple[tuple[str, ...], ...],
+        *,
+        exact: bool,
+        optional: bool,
+        stdin: bytes | None = None,
     ) -> None:
         """Use ``Fake.on()``; rules aren't built directly."""
         self.program = program
+        self.stdin = stdin  # only replayed cassette rules constrain stdin
         self.args = args
         self.flags = flags
         self.exact = exact
@@ -158,11 +166,11 @@ class Rule:
     @property
     def specificity(self) -> int:
         """More tokens (or ``exact``) win when several rules match."""
-        return len(self.args) + sum(len(f) for f in self.flags) + (1000 if self.exact else 0)
+        return len(self.args) + sum(len(f) for f in self.flags) + (1000 if self.exact else 0) + (self.stdin is not None)
 
     def matches(self, call: Call) -> bool:
         """Whether this rule applies to ``call``."""
-        if call.program != self.program:
+        if call.program != self.program or (self.stdin is not None and call.stdin_bytes != self.stdin):
             return False
         rest = list(call.args)
         if self.exact:
@@ -211,9 +219,12 @@ def _pattern(
 class Fake(_Backend):
     """The active fake. Use ``fake()`` (or the ``molt_fake`` pytest fixture) to get one."""
 
-    def __init__(self, *, assert_all_called: bool = True) -> None:
+    def __init__(self, *, assert_all_called: bool = True, record: str | os.PathLike[str] | None = None) -> None:
         """Use ``fake()``."""
         self.assert_all_called = assert_all_called
+        self.cassette = Path(record) if record is not None else None
+        self.recording = self.cassette is not None and not self.cassette.exists()
+        self._recorded: list[dict[str, object]] = []
         self.rules: list[Rule] = []
         self.calls: list[Call] = []
         self.unexpected: list[Call] = []
@@ -258,9 +269,11 @@ class Fake(_Backend):
 
     def which(self, name: str) -> str | None:
         """Hermetic resolution: only registered or allowed programs exist."""
-        if name in self._allowed:
+        if any(r.program == name for r in self.rules):
+            return name
+        if name in self._allowed or self.recording:
             return shutil.which(name)
-        return name if any(r.program == name for r in self.rules) else None
+        return None
 
     def run(
         self,
@@ -285,8 +298,11 @@ class Fake(_Backend):
             )
             with self._lock:
                 self.calls.append(call)
-            if call.program in self._allowed:
+            if call.program in self._allowed or (self.recording and not self._matching(call)):
+                stdin_bytes = data
                 returncode, data, err = run_buffered(stage, data, timeout)
+                if self.recording:
+                    self._record(call, stdin_bytes, Reply(data, err, returncode))
             else:
                 reply = self._match(call)._respond(call)
                 returncode, data, err = reply.returncode, _bytes(reply.stdout), _bytes(reply.stderr)
@@ -297,9 +313,36 @@ class Fake(_Backend):
             return returncode, b"", b""
         return returncode, data, stderr
 
-    def _match(self, call: Call) -> Rule:
+    def _matching(self, call: Call) -> list[Rule]:
         with self._lock:
-            candidates = [r for r in self.rules if r.matches(call)]
+            return [r for r in self.rules if r.matches(call)]
+
+    def _record(self, call: Call, stdin: bytes, reply: Reply) -> None:
+        entry: dict[str, object] = {
+            "argv": [call.program, *call.args],  # basename: cassettes are portable
+            "stdin": decode(stdin),
+            "stdout": decode(_bytes(reply.stdout)),
+            "stderr": decode(_bytes(reply.stderr)),
+            "returncode": reply.returncode,
+        }
+        with self._lock:
+            self._recorded.append(entry)
+
+    def _replay(self, cassette: Path) -> None:
+        """Turn each recorded call into an exact rule; repeated calls replay in order."""
+        data = jsonlib.loads(cassette.read_text())
+        rules: dict[tuple[tuple[str, ...], str], Rule] = {}
+        for entry in data["calls"]:
+            argv, stdin = tuple(entry["argv"]), entry["stdin"]
+            rule = rules.get((argv, stdin))
+            if rule is None:
+                rule = Rule(argv[0], argv[1:], (), exact=True, optional=False, stdin=encode(stdin))
+                rules[argv, stdin] = rule
+                self.rules.append(rule)
+            rule.returns(encode(entry["stdout"]), stderr=encode(entry["stderr"]), returncode=entry["returncode"])
+
+    def _match(self, call: Call) -> Rule:
+        candidates = self._matching(call)
         if candidates:
             # most specific wins; among equals, the latest registered
             return max(reversed(candidates), key=lambda r: r.specificity)
@@ -307,12 +350,16 @@ class Fake(_Backend):
             self.unexpected.append(call)
         same = [repr(r) for r in self.rules if r.program == call.program]
         hint = f"; rules for {call.program}: {', '.join(same)}" if same else f'; add sh.on("{call.program}", ...)'
+        if self.cassette is not None:
+            hint = f"; it isn't in {self.cassette} (delete the cassette to re-record)"
         raise UnexpectedCommandError(f"no fake matches `{call}`{hint}")
 
     # context manager -------------------------------------------------------------
 
     def __enter__(self) -> Self:
-        """Install this fake for the whole process."""
+        """Install this fake for the whole process (loading the cassette, if replaying)."""
+        if self.cassette is not None and not self.recording:
+            self._replay(self.cassette)
         self._previous = set_backend(self)
         return self
 
@@ -337,12 +384,19 @@ class Fake(_Backend):
             raise AssertionError(
                 f"fake rule(s) never called: {', '.join(map(repr, self.unused))} (remove them, or pass optional=True)",
             )
+        if self.recording and self.cassette is not None:
+            self.cassette.parent.mkdir(parents=True, exist_ok=True)
+            self.cassette.write_text(jsonlib.dumps({"version": 1, "calls": self._recorded}, indent=2) + "\n")
 
 
-def fake(*, assert_all_called: bool = True) -> Fake:
+def fake(*, assert_all_called: bool = True, record: str | os.PathLike[str] | None = None) -> Fake:
     """Fake every command inside a ``with`` block; nothing real runs.
 
     Args:
         assert_all_called: Fail at the end of the block if a rule was never used.
+        record: A JSON cassette path (VCR-style "once" mode). If it doesn't exist,
+            commands without a rule run for real and are recorded, and the file is
+            written when the block succeeds. If it exists, its calls replay as exact
+            rules (argv and stdin) and anything new fails. Delete it to re-record.
     """
-    return Fake(assert_all_called=assert_all_called)
+    return Fake(assert_all_called=assert_all_called, record=record)
