@@ -368,6 +368,11 @@ Guaranteed by invariant I13 and checked by `tests/functional/test_parity.py`.
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-29: Retries (T033).** `_retry=N` means N retries (N+1 runs), with
+  `m.Retry(times, delay, backoff, on, timeouts)` for control. It wraps the whole
+  job (pipelines retry as a unit) inside `_execute`, so trace shows each
+  attempt, fakes see each attempt, and `_check` judges only the final outcome.
+  Dry run never retries.
 - **2026-11-29: `m.glob`, `m.require` (T031, T032).** glob resolves relative to
   the scoped `options(cwd=)` so it agrees with where commands run, and raises on
   no match (bash's `failglob`), since a silent empty list would make `m.rm(*[])`
