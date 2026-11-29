@@ -36,29 +36,7 @@ FEATURES: set[str] = (
 
 #: Features still waiting for an example (M11). Must shrink to empty, and
 #: can't go stale: listing a covered feature here fails too.
-NOT_YET: set[str] = {
-    "ANY",
-    "Call",
-    "Fake",
-    "Fake.allow",
-    "Fake.called",
-    "Fake.calls",
-    "Fake.on",
-    "Reply",
-    "Rule",
-    "Rule.calls",
-    "Rule.fails",
-    "Rule.raises",
-    "Rule.returns",
-    "Rule.then",
-    "UnexpectedCommandError",
-    "assert_all_called",
-    "exact",
-    "fake",
-    "molt_fake",
-    "optional",
-    "record",
-}
+NOT_YET: set[str] = set()
 
 
 def ids(example: Example) -> str:
