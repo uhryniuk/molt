@@ -107,10 +107,10 @@ strictness without affecting the rest of the process.
   stays short and is only rewritten here, once the features have landed.
 
 ### M6 Release
-- **T022** Release pipeline (semantic-release + PyPI trusted publishing)
+- **T022** Release pipeline (semantic-release + GitHub releases)
 - **T023** Release v0.1.0
 
-**Exit:** `uv add python-molt` works.
+**Exit:** `uv add git+https://github.com/uhryniuk/molt@v0.1.0` works.
 
 ### M7 Testability
 The biggest gap in scripting: scripts are never tested. molt should make a
@@ -160,11 +160,8 @@ it's tested with `molt_fake` and previewed with dry run.
 
 ## Releasing
 
-1. One-time setup on PyPI and TestPyPI: add a *trusted publisher* for project
-   `python-molt`, repository `uhryniuk/molt`, workflow `release.yml`, and
-   environments `pypi` / `testpypi`. Then create those two environments under
-   GitHub → Settings → Environments.
-2. Actions → **release** → Run workflow → `testpypi`. Check
-   `uv add --index https://test.pypi.org/simple/ python-molt`.
-3. Run it again with `pypi`. The version comes from conventional commits
-   (`feat:` → minor, `fix:` → patch while on 0.x); the first release is v0.1.0.
+Actions → **release** → Run workflow. The version comes from conventional
+commits (`feat:` → minor, `fix:` → patch while on 0.x); the first release is
+v0.1.0. It tags `vX.Y.Z`, updates CHANGELOG.md, and creates a GitHub release
+with the wheel and sdist attached. Check it with
+`uv add git+https://github.com/uhryniuk/molt@vX.Y.Z`.
