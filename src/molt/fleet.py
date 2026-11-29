@@ -52,6 +52,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             _out=_printer(label, width, sys.stdout, lock),
             _err=_printer(label, width, sys.stderr, lock),
             _local=True,  # the script itself runs here; its commands go to the host
+            _dry_run=False,  # under MOLT_DRY_RUN the script still runs; its commands are what dry-run
         )
         for target, label in zip(targets, labels, strict=True)
     ]
