@@ -32,6 +32,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import IO, Any, Final, Self, cast
 
+from molt._secrets import redact
 from molt.command import _arg, _Backend, _flag, _Stage, run_buffered, set_backend
 from molt.result import decode, encode
 
@@ -82,8 +83,15 @@ class Call:
         return decode(self.stdin_bytes)
 
     def __str__(self) -> str:
-        """Shell-like rendering, for error messages."""
-        return " ".join((self.program, *self.args))
+        """Shell-like rendering, for error messages (secrets redacted)."""
+        return redact(" ".join((self.program, *self.args)))
+
+    def __repr__(self) -> str:
+        """Dataclass-style repr with secrets redacted."""
+        return redact(
+            f"Call(argv={self.argv!r}, stdin={self.stdin!r}, cwd={self.cwd!r}, env={self.env!r}, "
+            f"timeout={self.timeout!r})",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,7 +204,7 @@ class Rule:
     def __repr__(self) -> str:
         """Like the ``on(...)`` call that made it."""
         parts = [self.program, *map(str, self.args), *(t for f in self.flags for t in f)]
-        return f"on({' '.join(parts)}{', exact' if self.exact else ''})"
+        return redact(f"on({' '.join(parts)}{', exact' if self.exact else ''})")
 
 
 def _token_eq(want: Token, got: str) -> bool:

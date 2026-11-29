@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import IO, Any, Final, Protocol, cast
 
 from molt._options import OPTION_NAMES, current, freeze_env, merge
+from molt._secrets import redact, redact_all
 from molt.result import Result, decode, encode
 
 
@@ -270,7 +271,7 @@ def _render(stages: list[_Stage], o: Mapping[str, object]) -> str:
         line += f" 2{'>>' if o.get('_append') else '>'} {_shown(err)}"
     if (cwd := stages[-1].proc.cwd) is not None:
         line = f"cd {_shown(cwd)} && {line}"
-    return line
+    return redact(line)
 
 
 _log = logging.getLogger("molt")
@@ -328,6 +329,14 @@ def _execute(stages: list[_Stage], o: Mapping[str, object], on_start: OnStart | 
     if o.get("_dry_run"):
         print(f"[dry-run] {_render(stages, o)}", file=sys.stderr, flush=True)
         return Result(stages[-1].argv, 0, "", "", captured=o.get("_out") is None and not o.get("_tty"))
+    try:
+        return _with_retries(stages, o, on_start)
+    except subprocess.TimeoutExpired as e:
+        e.cmd = redact_all(list(stages[-1].argv))  # the exception message shows the command
+        raise
+
+
+def _with_retries(stages: list[_Stage], o: Mapping[str, object], on_start: OnStart | None) -> Result:
     policy = _retry_policy(o.get("_retry"))
     if policy is None:
         return _traced(stages, o, on_start)
@@ -421,7 +430,12 @@ def _run_job(stages: list[_Stage], o: Mapping[str, object], on_start: OnStart | 
 
 def _checked(result: Result, o: Mapping[str, object]) -> Result:
     if o.get("_check") and not result.ok:
-        raise subprocess.CalledProcessError(result.returncode, list(result.args), result.stdout, result.stderr)
+        raise subprocess.CalledProcessError(
+            result.returncode,
+            redact_all(result.args),
+            redact(result.stdout),
+            redact(result.stderr),
+        )
     return result
 
 
@@ -704,7 +718,7 @@ class Command:
         """Show the name, bound args and resolved path."""
         bound = "".join(f" {a}" for a in self._bound)
         opts = "".join(f" {k}={v!r}" for k, v in self._opts)
-        return f"<molt.Command {self._name}{bound}{opts} -> {self._path}>"
+        return redact(f"<molt.Command {self._name}{bound}{opts} -> {self._path}>")
 
 
 @dataclass(frozen=True, slots=True)

@@ -250,6 +250,7 @@ src/molt/
   result.py     Result (text, ok, lines, json, parse, save, operators)
   _options.py   options() scopes, precedence merge (I12)
   _helpers.py   glob() and require(): in-process helpers; require probes through Command
+  _secrets.py   secret(): value registry; redact() is applied wherever molt displays a command
   testing.py    fake(): rules, replies, recorded calls; plugs into _execute()/resolve() (§8)
   _builtins.py  cd, pwd, export, env, which, path_executables, SHADOWED
 ```
@@ -368,6 +369,11 @@ Guaranteed by invariant I13 and checked by `tests/functional/test_parity.py`.
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-29: Secrets are redacted by value (T034).** A `Secret` str subclass
+  alone would lose its type in `f"Bearer {token}"`, so `m.secret()` registers
+  the value and `redact()` scrubs it (longest first) in dry run, trace, logging,
+  `CalledProcessError`/`TimeoutExpired`, and `Command`/`Result`/`Call` reprs.
+  Process output stays data: `Result.stdout` is not altered.
 - **2026-11-29: Retries (T033).** `_retry=N` means N retries (N+1 runs), with
   `m.Retry(times, delay, backoff, on, timeouts)` for control. It wraps the whole
   job (pipelines retry as a unit) inside `_execute`, so trace shows each

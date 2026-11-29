@@ -13,6 +13,8 @@ from molt._helpers import NoMatchError as NoMatchError
 from molt._helpers import glob as glob
 from molt._helpers import require as require
 from molt._options import options as options
+from molt._secrets import Secret as Secret
+from molt._secrets import secret as secret
 from molt.command import STDOUT as STDOUT
 from molt.command import Command as Command
 from molt.command import CommandNotFoundError as CommandNotFoundError
@@ -33,6 +35,7 @@ __all__ = [
     "Pipeline",
     "Result",
     "Retry",
+    "Secret",
     "__builtin__",
     "bake",
     "cmd",
@@ -40,6 +43,7 @@ __all__ = [
     "options",
     "pipe",
     "require",
+    "secret",
     "stream",
 ]
 
