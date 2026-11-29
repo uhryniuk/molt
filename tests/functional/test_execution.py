@@ -140,3 +140,11 @@ def test_binary_survives_pipe():
 @inv("I5")
 def test_non_utf8_stdin_bytes():
     assert molt.wc["-c"](_in=b"\xff\xfe").stdout.strip() == "2"
+
+
+@inv("I6")
+def test_subcommand_flags_follow_subcommand(tmp_path):
+    molt.git["-C", tmp_path].init(quiet=True)
+    r = molt.git["-C", tmp_path].status(short=True, branch=True)
+    assert r.ok, r.stderr
+    assert r.args[-3:] == ("status", "--short", "--branch")

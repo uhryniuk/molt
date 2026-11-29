@@ -22,7 +22,7 @@ the core simple and predictable.
 ```python
 import molt
 
-molt.git["status"](short=True)               # git status --short (T006 makes this molt.git.status(short=True))
+molt.git.status(short=True)                  # git status --short
 molt.ls() | molt.grep["py"] | molt.wc["-l"]  # pipes: eager and buffered
 molt.cd("/tmp")                              # in-process builtin
 molt["python3.12"]("-V")                     # names that aren't identifiers
@@ -55,6 +55,7 @@ keep it coherent (see I11):
 |---|---|---|---|
 | `cmd(*args, **flags)` | run | n/a | `Result` |
 | `cmd[a, b]` | bind args (inert) | n/a | `Command` |
+| `cmd.sub` | bind subcommand (`_`→`-`) | `cmd["sub"]` | `Command` |
 | `result \| cmd` | pipe stdout → stdin | `cmd(_in=result)` | `Result` |
 | `bool(result)` | exit status 0? | `result.ok` | `bool` |
 | `str(result)` | stdout | `result.stdout` | `str` |
@@ -64,7 +65,6 @@ keep it coherent (see I11):
 
 | Expression | Candidate meaning | Explicit spelling |
 |---|---|---|
-| `cmd.sub` | bind subcommand (T006) | `cmd["sub"]` |
 | `result > "f"` / `result >> "f"` | write / append stdout to a file | `_out=` (T009) |
 | `cmd < "f"` | run with a file as stdin | `_in=Path("f")` (T009) |
 | `cmd @ "dir"` | bind working directory | `_cwd=` (T014) |
@@ -111,7 +111,10 @@ because they parse a shell string; we don't parse one.)
 
 ### I3 Eager execution, inert binding
 Calling a `Command` runs it to completion and returns a `Result`.
-`Command[...]` binds arguments and **never runs anything**. There is no lazy
+`Command[...]` and attribute access (`cmd.sub`, a bound subcommand with `_`→`-`)
+bind arguments and **never run anything**. A Command's own fields are
+underscore-prefixed (`_name`, `_path`, `_bound`) so they never collide with
+subcommand names, and underscore attributes never bind. There is no lazy
 or unevaluated state on `Result`.
 
 ### I4 Exit codes are data
@@ -126,11 +129,13 @@ captures nothing (stdout/stderr are `""`). `_in` and `_tty` are mutually
 exclusive.
 
 ### I6 Arguments
-Keyword arguments become flags, placed before positional arguments:
+Argv is always `path, *bound, *flags, *positionals`, so flags follow bound
+subcommands (`git status --short`), precede operands (BSD `ls -l dir`), and stay
+before images in `docker run --rm img`. Keyword arguments become flags:
 `x=True → -x`, `n=5 → -n 5`, `color="auto" → --color=auto`,
 `dry_run=True → --dry-run`, `False`/`None` → omitted. Keywords starting with
 `_` are **reserved for molt options**. Unknown ones raise `TypeError`, and they
-are never passed to the program. (Flag placement is under review in T006.)
+are never passed to the program.
 
 ### I7 Pipes
 `Result | Command` runs the command with the left side's stdout as stdin
@@ -227,6 +232,11 @@ molt follows the layout and tooling of
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-28: Attribute access binds subcommands (I3, I11; spike T006).**
+  `molt.git.status(short=True)` → `git status --short`. The flags-placement bug
+  was really "where does the subcommand go"; bound args come first, so no
+  `_flags_last` escape hatch is needed. Command fields became `_name/_path/_bound`
+  (the `namedtuple._fields` trick) so no public name is taken.
 - **2026-11-28: Lossless UTF-8 decoding (I5).** Binary output crashed `Command.__call__`.
   `surrogateescape` keeps `.stdout: str` while preserving the bytes.
 - **2026-11-28: `CommandNotFound` → `CommandNotFoundError` (I1).** PEP 8 / ruff N818;

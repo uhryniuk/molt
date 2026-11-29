@@ -10,14 +10,14 @@ inv = pytest.mark.invariant
 @inv("I1")
 def test_underscore_falls_back_to_dash(fake_bin):
     fake_bin("my-tool")
-    assert molt.my_tool.name == "my-tool"
+    assert molt.my_tool._name == "my-tool"
 
 
 @inv("I1")
 def test_exact_name_preferred_over_dash(fake_bin):
     fake_bin("my_tool")
     fake_bin("my-tool")
-    assert molt.my_tool.name == "my_tool"
+    assert molt.my_tool._name == "my_tool"
 
 
 @inv("I1")
@@ -25,8 +25,8 @@ def test_subscript_is_exact(fake_bin):
     fake_bin("my-tool")
     with pytest.raises(molt.CommandNotFoundError):
         molt["my_tool"]  # type: ignore[index]
-    assert molt["my-tool"].name == "my-tool"  # type: ignore[index]
-    assert molt["["].name == "["  # type: ignore[index]
+    assert molt["my-tool"]._name == "my-tool"  # type: ignore[index]
+    assert molt["["]._name == "["  # type: ignore[index]
 
 
 @inv("I1")
