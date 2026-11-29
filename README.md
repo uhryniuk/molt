@@ -11,8 +11,8 @@ parallel runs, column-output parsing, ssh / docker / kubectl remotes with sudo
 and file transfer, and test fakes, in one small library.
 
 ```sh
-uv add git+https://github.com/uhryniuk/molt@v0.1.0
-# or: pip install git+https://github.com/uhryniuk/molt@v0.1.0
+uv add git+https://github.com/uhryniuk/molt@v0.3.0
+# or: pip install git+https://github.com/uhryniuk/molt@v0.3.0
 ```
 
 Python 3.14+, Linux and macOS. Zero dependencies. Wheels are attached to each
@@ -21,17 +21,32 @@ Python 3.14+, Linux and macOS. Zero dependencies. Wheels are attached to each
 ## Quickstart
 
 ```python
-import molt as m
+from molt import git, ls, wc  # any program on your $PATH
 
-r = m.git.status(short=True)         # runs: git status --short
+r = git.status(short=True)           # runs: git status --short
 print(r.ok, r.returncode, r.stdout)  # a Result
 
-m.ls(l=True, color="never")          # flags from kwargs: ls -l --color=never
-n = m.ls() | m.wc["-l"]              # pipe a Result into a command; [] binds args
-for line in m.git.log(oneline=True, n=3):  # iterate a Result's output lines
+ls(l=True, color="never")            # flags from kwargs: ls -l --color=never
+n = ls() | wc["-l"]                  # pipe a Result into a command; [] binds args
+for line in git.log(oneline=True, n=3):  # iterate a Result's output lines
     print(line)
-for line in m.git.log["--oneline"]:  # or, uncalled, stream lines as they arrive
+for line in git.log["--oneline"]:    # or, uncalled, stream lines as they arrive
     print(line)
+```
+
+### `import molt as m`
+
+Importing a tool by name looks it up on `$PATH` right away, so the import fails
+on a machine that doesn't have it. For tools that might be missing, import the
+module instead: each `m.<tool>` is looked up when it's used. The rest of this
+README uses that style, since the module also holds the helpers
+(`m.options`, `m.secret`, `m.parallel`, ...). The two mix freely:
+
+```python
+import molt as m
+
+if not hasattr(m, "docker"):  # m.docker is only looked up here
+    print("no docker here; skipping the container checks")
 ```
 
 ### When a command fails
@@ -54,11 +69,6 @@ m.ls("missing.txt", _check="warn")       # print the error and keep going
 with m.options(check=False):
     found = m.grep("needle", "in.txt")    # grep exits 1 on no match; that's an answer here
 ```
-
-`import molt as m` is the recommended style: each `m.<tool>` is looked up when
-it's used, so a script can check `hasattr(m, "docker")` and run on machines
-without it. `from molt import git, kubectl` also works for tools that are
-always installed, but it resolves them at import time.
 
 ## Cheat sheet
 

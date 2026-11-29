@@ -506,6 +506,10 @@ Newest first. One line per decision, plus a reason.
   works too, but resolves at import time and so fails on machines without the
   tool. `from molt import *` exports only the API, never executables: on macOS,
   `open`, `id`, `test` and `time` on `$PATH` would shadow Python names.
+- **2026-11-29: The README leads with `from molt import git`.** It reads as
+  plain Python and uses one calling style at first glance. `import molt as m`
+  stays the style for the rest of the docs and for scripts whose tools may be
+  missing, and the README says why in the section right after the quickstart.
 - **2026-11-29: Dry run (I5, I12).** Just another option, so it gets scoping and
   precedence for free: `_dry_run=False` on one call runs a read-only lookup
   inside a dry-run script. `MOLT_DRY_RUN=1` turns it on with no code changes.
