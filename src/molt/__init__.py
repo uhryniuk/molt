@@ -19,6 +19,7 @@ from importlib.metadata import version as _version
 from types import ModuleType
 
 from molt import _builtins as __builtin__
+from molt._helpers import MissingToolError, NoMatchError, glob, require
 from molt._options import options
 from molt.command import STDOUT, Command, CommandNotFoundError, Pipeline, bake, pipe, resolve, stream
 from molt.result import Result
@@ -28,13 +29,17 @@ __all__ = [
     "STDOUT",
     "Command",
     "CommandNotFoundError",
+    "MissingToolError",
+    "NoMatchError",
     "Pipeline",
     "Result",
     "__builtin__",
     "bake",
     "cmd",
+    "glob",
     "options",
     "pipe",
+    "require",
     "stream",
 ]
 

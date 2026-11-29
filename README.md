@@ -47,6 +47,8 @@ always installed, but it resolves them at import time.
 | `m.make() and m.make.install()` | the shell's `&&` (`or` is `\|\|`) |
 | `for line in m.tail["-f", "app.log"]` | streams lines; `break` kills the process |
 | `m["python3.12"]`, `m.cmd("python3.12")` | names that aren't identifiers |
+| `m.rm(*m.glob("build/**/*.o"))` | globs are explicit (no shell expands `*`), sorted, and fail on no match |
+| `m.require("docker", "kubectl>=1.28")` | fail fast, listing every missing or outdated tool |
 
 Every operator has a plain spelling too: see the table in
 [DESIGN.md](docs/DESIGN.md#2-operators).
