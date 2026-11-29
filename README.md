@@ -86,7 +86,11 @@ $ MOLT_DRY_RUN=1 python deploy.py
 [dry-run] git tag v1.2.0
 ```
 
-Inside code it's `with m.options(dry_run=True):` or `_dry_run=True` per call.
+**Trace.** `MOLT_TRACE=1` prints each command after it runs, like `set -x`:
+`+ kubectl apply -f k8s/  (0.82s, exit 0)`. Every command is also logged at
+DEBUG to the `molt` logger.
+
+Inside code these are `with m.options(dry_run=True, trace=True):` or `_dry_run=True` / `_trace=True` per call.
 A call that passes `_dry_run=False` still runs for real, which is handy for
 read-only lookups the script needs in order to continue.
 
