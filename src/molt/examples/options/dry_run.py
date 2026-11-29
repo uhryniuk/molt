@@ -21,10 +21,12 @@ with m.options(dry_run=True):
 
 # The environment variable does the same for a whole script, untouched:
 script = 'import molt as m; m.touch("deployed.txt"); print("done")'
-m.cmd(sys.executable)("-c", script, _env={"MOLT_DRY_RUN": "1"}, _out=print, _err=print)
+r = m.cmd(sys.executable)("-c", script, _env={"MOLT_DRY_RUN": "1"}, _err=m.STDOUT)
+print(r.stdout, end="")
 
 # Output:
 # [dry-run] cd /srv/app && rm -rf build
 # [dry-run] KUBECONFIG=/tmp/kc kubectl apply -f k8s/
 # [dry-run] git tag release-main
-# [dry-run] touch deployed.txtdone
+# [dry-run] touch deployed.txt
+# done
