@@ -1,9 +1,12 @@
 """Summarize a git repository.
 
-    python -m examples.git_summary [REPO]
+    python -m molt.examples.recipes.git_summary [REPO]
 
 Shows: subcommands as attributes, flags as keyword arguments, binding a working
 directory with @, and `and`/`or` as the shell's && and ||.
+
+Covers: subcommands, flags, @, or
+Requires: git
 """
 
 import sys

@@ -1,6 +1,6 @@
-"""Testing docker_smoke without Docker: run with `uv run pytest examples/docker_smoke`."""
+"""Testing docker_smoke without Docker: run with `uv run pytest src/molt/examples/recipes/docker_smoke`."""
 
-from examples.docker_smoke.__main__ import main
+from molt.examples.recipes.docker_smoke.__main__ import main
 
 
 def fake_docker(sh, *, build_fails: bool = False) -> None:

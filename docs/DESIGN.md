@@ -303,7 +303,7 @@ molt follows the layout and tooling of
 | Commands | `Makefile`: `check`, `test`, `lint`, `fmt` ★ `make check` is the one gate |
 | CI | GitHub Actions on ubuntu and macos ★ plus a job without jc installed (proves I9) |
 | Release | python-semantic-release, conventional commits ★ GitHub releases with the wheel and sdist attached (no PyPI) |
-| Examples | `examples/<name>/__main__.py` plus `test_<name>.py` beside it, using `molt_fake` (the docs for "how do I test this"); real runs in e2e/integration |
+| Examples | Shipped in the package (`molt/examples/`, `python -m molt.examples`): one small script per feature with a Go-style `# Output:` block that tests check, a `Covers:` header that a test requires to cover every feature, and `recipes/` (whole scripts, each with `test_<name>.py` using `molt_fake`) |
 | License | GPL-3.0 (from the GitHub repo) |
 
 ## 6. Prior art
@@ -329,7 +329,7 @@ molt follows the layout and tooling of
 3. **Stub parity** (I10 tests + mypy/pyright): the public API can't change
    without the `.pyi` changing too.
 4. **Docs execute**: every ```python block in README.md runs in order in
-   `tests/e2e/test_readme.py`, and every script in `examples/` has an e2e test,
+   `tests/e2e/test_readme.py`, and every example's output is checked (`tests/test_examples.py`),
    so the docs can't describe an API that doesn't exist.
 5. **Single execution path**: a test asserts processes are only started from
    `command.py`, so new features can't bypass I2/I5/I6.

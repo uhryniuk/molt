@@ -23,7 +23,7 @@ LAYERS = ("unit", "functional", "e2e", "integration")
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     for item in items:
         path = Path(item.path)
-        if path.is_relative_to(ROOT / "examples"):
+        if path.is_relative_to(ROOT / "src" / "molt" / "examples"):
             item.add_marker(pytest.mark.unit)  # example tests fake every command: no processes
         elif path.is_relative_to(TESTS) and (layer := path.relative_to(TESTS).parts[0]) in LAYERS:
             item.add_marker(getattr(pytest.mark, layer))
@@ -53,9 +53,9 @@ def make_result(stdout: str = "", returncode: int = 0, args: tuple[str, ...] = (
 @pytest.fixture
 def run_example() -> Callable[..., subprocess.CompletedProcess[str]]:
     def run(name: str, *args: str, cwd: Path = ROOT) -> subprocess.CompletedProcess[str]:
-        env = os.environ | {"PYTHONPATH": os.pathsep.join(filter(None, [str(ROOT), os.environ.get("PYTHONPATH")]))}
+        env = dict(os.environ)
         return subprocess.run(
-            [sys.executable, "-m", f"examples.{name}", *args],
+            [sys.executable, "-m", f"molt.examples.recipes.{name}", *args],
             capture_output=True,
             text=True,
             env=env,

@@ -1,6 +1,6 @@
-"""Testing git_summary without a repository: `uv run pytest examples/git_summary`."""
+"""Testing git_summary without a repository: `uv run pytest src/molt/examples/recipes/git_summary`."""
 
-from examples.git_summary.__main__ import main
+from molt.examples.recipes.git_summary.__main__ import main
 
 
 def test_summary(molt_fake, capsys, tmp_path):

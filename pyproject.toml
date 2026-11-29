@@ -44,13 +44,13 @@ test = ["pytest>=9.2", "coverage>=7.10", "pytest-xdist>=3.8"]
 default-groups = ["dev", "test"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "examples", "src/molt/examples"]
+testpaths = ["tests", "src/molt/examples"]
 addopts = "--strict-markers -q"
 markers = [
     "invariant(*ids): design invariant(s) from docs/DESIGN.md this test verifies",
     "unit: isolated, no subprocesses (tests/unit)",
     "functional: runs real executables in-process (tests/functional)",
-    "e2e: runs examples/ as scripts (tests/e2e)",
+    "e2e: runs the example scripts (tests/e2e, tests/test_examples.py)",
     "integration: real docker/kubectl; skipped unless MOLT_INTEGRATION=1 (tests/integration)",
 ]
 
@@ -87,7 +87,6 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["D", "ANN"]
-"examples/**" = ["D", "ANN"]
 "src/molt/examples/*/**" = ["D", "ANN", "E501"]  # # Output: lines are what the program prints
 "docs/**" = ["D", "ANN"]
 "*.pyi" = ["D"]
@@ -100,10 +99,10 @@ strict = true
 warn_unused_ignores = true
 warn_redundant_casts = true
 warn_return_any = true
-files = ["src", "tests", "examples"]
+files = ["src", "tests"]
 
 [[tool.mypy.overrides]]
-module = ["tests.*", "examples.*", "molt.examples.*.*"]
+module = ["tests.*", "molt.examples.*.*"]
 disallow_untyped_defs = false
 disallow_incomplete_defs = false
 disallow_untyped_calls = false

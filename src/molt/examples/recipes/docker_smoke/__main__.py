@@ -1,10 +1,13 @@
 """Build, run and clean up a throwaway Docker image.
 
-    python -m examples.docker_smoke [MESSAGE]
+    python -m molt.examples.recipes.docker_smoke [MESSAGE]
 
 Shows: checking a tool exists, nested subcommands (docker.image.inspect),
 streaming build output to a callback with stderr merged in, JSON output,
 a scoped timeout, and cleanup that always runs.
+
+Covers: STDOUT, _out, _err, Result.json, options(timeout)
+Requires: docker
 """
 
 import sys
