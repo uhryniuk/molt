@@ -9,8 +9,10 @@ import contextvars
 import io
 import os
 import queue
+import shlex
 import shutil
 import subprocess
+import sys
 import threading
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack, suppress
@@ -234,8 +236,52 @@ def _deliver(out: _Stream, err: _Stream, out_bytes: bytes, err_bytes: bytes) -> 
 OnStart = Callable[[list["subprocess.Popen[bytes]"]], object]
 
 
+def _shown(value: object) -> str:
+    if isinstance(value, (str, os.PathLike)):
+        return shlex.quote(os.fspath(cast("str | os.PathLike[str]", value)))
+    name = getattr(value, "name", None)
+    return shlex.quote(name) if isinstance(name, str) else f"<{type(value).__name__}>"
+
+
+def _dry_run(stages: list[_Stage], o: Mapping[str, object]) -> Result:
+    """Print what would run, shell-style, to stderr; run nothing (I5)."""
+    words: list[str] = []
+    for stage in stages:
+        unset = [f"-u {k}" for k, v in stage.proc.overrides if v is None]  # env's options come first
+        env = unset + [f"{k}={shlex.quote(v)}" for k, v in stage.proc.overrides if v is not None]
+        prefix = " ".join(env) + " " if env else ""
+        if any(e.startswith("-u ") for e in env):
+            prefix = "env " + prefix
+        words.append(prefix + shlex.join([Path(stage.argv[0]).name, *stage.argv[1:]]))
+    line = " | ".join(words)
+    source, out, err = o.get("_in"), o.get("_out"), o.get("_err")
+    if isinstance(source, (str, bytes, Result)):
+        text = decode(_stdin_preview(source))
+        line += f" <<< {shlex.quote(text if len(text) <= 40 else text[:37] + '...')}"
+    elif source is not None:  # a path or file object
+        line += f" < {_shown(source)}"
+    if out is not None and not callable(out):
+        line += f" {'>>' if o.get('_append') else '>'} {_shown(out)}"
+    if isinstance(err, _Stdout):
+        line += " 2>&1"
+    elif err is not None and not callable(err):
+        line += f" 2{'>>' if o.get('_append') else '>'} {_shown(err)}"
+    if (cwd := stages[-1].proc.cwd) is not None:
+        line = f"cd {_shown(cwd)} && {line}"
+    print(f"[dry-run] {line}", file=sys.stderr, flush=True)
+    return Result(stages[-1].argv, 0, "", "", captured=out is None and not o.get("_tty"))
+
+
+def _stdin_preview(source: str | bytes | Result) -> bytes:
+    if isinstance(source, Result):
+        return source.stdout_bytes
+    return encode(source) if isinstance(source, str) else source
+
+
 def _execute(stages: list[_Stage], o: Mapping[str, object], on_start: OnStart | None = None) -> Result:
     """Run one or more stages connected by OS pipes; the single execution path (I2)."""
+    if o.get("_dry_run"):
+        return _dry_run(stages, o)
     timeout = cast("float | None", o.get("_timeout"))
     last = stages[-1]
     backend = _backend
@@ -448,6 +494,7 @@ class Command:
         _timeout: float | None = None,
         _tty: bool | None = None,
         _check: bool | None = None,
+        _dry_run: bool | None = None,
         **flags: object,
     ) -> Result:
         """Run the command to completion.
@@ -473,6 +520,9 @@ class Command:
             _tty: Inherit stdin/stdout/stderr and capture nothing, for
                 interactive programs like vim, top or less.
             _check: Raise ``CalledProcessError`` on a non-zero exit.
+            _dry_run: Print the command (shell-style, to stderr) instead of running
+                it, returning an empty successful Result. ``MOLT_DRY_RUN=1`` turns
+                this on for a whole script; ``_dry_run=False`` still runs one call.
             **flags: Keyword flags. Names starting with ``_`` are reserved for molt.
 
         Returns:
@@ -496,6 +546,7 @@ class Command:
             "_timeout": _timeout,
             "_tty": _tty,
             "_check": _check,
+            "_dry_run": _dry_run,
         }
         return self._run(args, flags, {k: v for k, v in given.items() if v is not None})
 
@@ -592,6 +643,7 @@ class Pipeline:
         _env: Mapping[str, str | None] | None = None,
         _timeout: float | None = None,
         _check: bool | None = None,
+        _dry_run: bool | None = None,
     ) -> Result:
         """Run every stage to completion.
 
@@ -608,6 +660,7 @@ class Pipeline:
             "_env": _env,
             "_timeout": _timeout,
             "_check": _check,
+            "_dry_run": _dry_run,
         }
         return self._run((), {}, {k: v for k, v in given.items() if v is not None})
 
@@ -761,4 +814,7 @@ def resolve(name: str, *, exact: bool = False) -> Command:
         path = _backend.which(candidate) if _backend is not None else shutil.which(candidate)
         if path:
             return Command(candidate, path)
+    if current().get("_dry_run"):
+        # Nothing will run, so let a dry run preview tools this machine doesn't have.
+        return Command(name, name)
     raise CommandNotFoundError(f"no executable named {name!r} on $PATH")
