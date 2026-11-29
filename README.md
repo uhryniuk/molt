@@ -157,7 +157,7 @@ with m.spawn(m.sleep[30]) as job:         # background; job.pids, job.running, j
     assert job.running                    # leaving the block kills it and its children
 
 outs = m.parallel((m.echo[n] for n in range(5)), jobs=3)  # Results in input order
-procs = m.ps("-A", "-o", "pid,comm").table()  # [{"PID": "1", "COMM": "launchd"}, ...]
+procs = m.ps("-A", "-o", "pid,comm").table()  # [{"PID": "1", "COMM": "/sbin/launchd"}, ...]
 token = m.secret("hunter2")
 m.echo(token, _trace=True)                # + echo ***  (0.00s, exit 0)
 ```
