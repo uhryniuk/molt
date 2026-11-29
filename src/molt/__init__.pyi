@@ -17,6 +17,7 @@ from molt.command import STDOUT as STDOUT
 from molt.command import Command as Command
 from molt.command import CommandNotFoundError as CommandNotFoundError
 from molt.command import Pipeline as Pipeline
+from molt.command import Retry as Retry
 from molt.command import bake as bake
 from molt.command import pipe as pipe
 from molt.command import stream as stream
@@ -31,6 +32,7 @@ __all__ = [
     "NoMatchError",
     "Pipeline",
     "Result",
+    "Retry",
     "__builtin__",
     "bake",
     "cmd",

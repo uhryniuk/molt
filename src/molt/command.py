@@ -290,11 +290,65 @@ def _stdin_preview(source: str | bytes | Result) -> bytes:
     return encode(source) if isinstance(source, str) else source
 
 
+@dataclass(frozen=True, slots=True)
+class Retry:
+    """How to retry a failing command: ``_retry=m.Retry(...)`` (or just ``_retry=3``).
+
+    Attributes:
+        times: Retries after the first attempt (``times=3`` is up to 4 runs).
+        delay: Seconds before the first retry.
+        backoff: Multiplier applied to the delay after each retry.
+        on: Exit codes worth retrying; None means any non-zero exit.
+        timeouts: Also retry when ``_timeout`` expires.
+    """
+
+    times: int = 3
+    delay: float = 1.0
+    backoff: float = 2.0
+    on: frozenset[int] | None = None
+    timeouts: bool = True
+
+    def retries(self, returncode: int) -> bool:
+        """Whether this exit status is worth another attempt."""
+        return returncode != 0 and (self.on is None or returncode in self.on)
+
+
+def _retry_policy(value: object) -> Retry | None:
+    if value is None or value is False:
+        return None
+    if isinstance(value, Retry):
+        return value
+    if isinstance(value, int):
+        return Retry(times=value)
+    raise TypeError(f"_retry takes an int or molt.Retry, not {type(value).__name__}")
+
+
 def _execute(stages: list[_Stage], o: Mapping[str, object], on_start: OnStart | None = None) -> Result:
     """Run one or more stages connected by OS pipes; the single execution path (I2)."""
     if o.get("_dry_run"):
         print(f"[dry-run] {_render(stages, o)}", file=sys.stderr, flush=True)
         return Result(stages[-1].argv, 0, "", "", captured=o.get("_out") is None and not o.get("_tty"))
+    policy = _retry_policy(o.get("_retry"))
+    if policy is None:
+        return _traced(stages, o, on_start)
+    attempt_opts = {**o, "_check": False}  # check only the final outcome
+    delay = policy.delay
+    for attempt in range(policy.times + 1):
+        last = attempt == policy.times
+        try:
+            result = _traced(stages, attempt_opts, on_start)
+        except subprocess.TimeoutExpired:
+            if last or not policy.timeouts:
+                raise
+        else:
+            if last or not policy.retries(result.returncode):
+                return _checked(result, o)
+        time.sleep(delay)
+        delay *= policy.backoff
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+def _traced(stages: list[_Stage], o: Mapping[str, object], on_start: OnStart | None) -> Result:
     if not (o.get("_trace") or _log.isEnabledFor(logging.DEBUG)):
         return _run_job(stages, o, on_start)
     started = time.monotonic()
@@ -525,6 +579,7 @@ class Command:
         _check: bool | None = None,
         _dry_run: bool | None = None,
         _trace: bool | None = None,
+        _retry: int | Retry | None = None,
         **flags: object,
     ) -> Result:
         """Run the command to completion.
@@ -555,6 +610,9 @@ class Command:
                 this on for a whole script; ``_dry_run=False`` still runs one call.
             _trace: After it runs, print ``+ <command>  (0.42s, exit 0)`` to stderr,
                 like ``set -x``; ``MOLT_TRACE=1`` does this for a whole script.
+            _retry: Retry on failure: a number of retries, or ``molt.Retry(...)``
+                for delay, backoff, which exit codes, and timeouts. ``_check``
+                applies to the final attempt only.
             **flags: Keyword flags. Names starting with ``_`` are reserved for molt.
 
         Returns:
@@ -580,6 +638,7 @@ class Command:
             "_check": _check,
             "_dry_run": _dry_run,
             "_trace": _trace,
+            "_retry": _retry,
         }
         return self._run(args, flags, {k: v for k, v in given.items() if v is not None})
 
@@ -678,6 +737,7 @@ class Pipeline:
         _check: bool | None = None,
         _dry_run: bool | None = None,
         _trace: bool | None = None,
+        _retry: int | Retry | None = None,
     ) -> Result:
         """Run every stage to completion.
 
@@ -696,6 +756,7 @@ class Pipeline:
             "_check": _check,
             "_dry_run": _dry_run,
             "_trace": _trace,
+            "_retry": _retry,
         }
         return self._run((), {}, {k: v for k, v in given.items() if v is not None})
 

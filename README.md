@@ -67,6 +67,7 @@ m.env(_env={"DEBUG": "1"}, _cwd="/tmp")  # per call; os.environ is untouched
 m.sleep(1, _timeout=5)                   # kill and raise after 5s
 ```
 
+`_retry=3` re-runs a flaky command (`m.Retry(times=5, delay=1, backoff=2, on={7, 28})` for control).
 `_tty=True` hands the terminal to interactive programs (`m.vim("notes.md", _tty=True)`).
 `_check=True` raises `CalledProcessError` on failure. To make a whole block
 strict, or to change directory for it, use a scope:
