@@ -51,6 +51,21 @@ Sink = str | os.PathLike[str] | IO[Any] | LineCallback | _Stdout | None
 """``_out``/``_err``: None captures; a str/path is a file; a file object; a line callback."""
 
 
+class CommandError(subprocess.CalledProcessError):
+    """A command failed under ``_check``; the message ends with its stderr.
+
+    A ``subprocess.CalledProcessError`` (catch either), but readable: the last
+    lines of stderr are part of ``str(e)``, so a traceback says *why*.
+    """
+
+    def __str__(self) -> str:
+        """``Command '...' returned non-zero exit status N.`` plus the stderr tail."""
+        message = super().__str__()
+        stderr = self.stderr if isinstance(self.stderr, str) else ""
+        tail = stderr.strip().splitlines()[-10:]
+        return message + ("\nstderr:\n  " + "\n  ".join(tail) if tail else "")
+
+
 class CommandNotFoundError(AttributeError):
     """Raised when a name does not resolve to an executable on $PATH."""
 
@@ -462,7 +477,7 @@ def _run_job(stages: list[_Stage], o: Mapping[str, object], on_start: OnStart | 
 
 def _checked(result: Result, o: Mapping[str, object]) -> Result:
     if o.get("_check") and not result.ok:
-        raise subprocess.CalledProcessError(
+        raise CommandError(
             result.returncode,
             redact_all(result.args),
             redact(result.stdout),

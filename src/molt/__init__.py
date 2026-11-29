@@ -25,6 +25,7 @@ from molt._secrets import Secret, secret
 from molt.command import (
     STDOUT,
     Command,
+    CommandError,
     CommandNotFoundError,
     Job,
     Pipeline,
@@ -43,6 +44,7 @@ __version__: str = _version("python-molt")
 __all__ = [
     "STDOUT",
     "Command",
+    "CommandError",
     "CommandNotFoundError",
     "Host",
     "Job",

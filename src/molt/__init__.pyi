@@ -17,6 +17,7 @@ from molt._secrets import Secret as Secret
 from molt._secrets import secret as secret
 from molt.command import STDOUT as STDOUT
 from molt.command import Command as Command
+from molt.command import CommandError as CommandError
 from molt.command import CommandNotFoundError as CommandNotFoundError
 from molt.command import Job as Job
 from molt.command import Pipeline as Pipeline
@@ -35,6 +36,7 @@ __version__: str
 __all__ = [
     "STDOUT",
     "Command",
+    "CommandError",
     "CommandNotFoundError",
     "Host",
     "Job",

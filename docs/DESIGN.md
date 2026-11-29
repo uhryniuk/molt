@@ -413,6 +413,10 @@ api = m.host("docker://api")                 # docker/podman/kubectl exec too
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-29: `CommandError` shows stderr.** `_check` failures raise
+  `molt.CommandError`, a `CalledProcessError` subclass whose message ends with
+  the last 10 lines of (redacted) stderr, because a bare "exit status 125" in CI
+  told us nothing.
 - **2026-11-29: Remote execution as an option (spike T037, T038; I14).** Reusing
   the option machinery gives scoping, baking, precedence, trace, dry run,
   secrets and fakes for free. Transports only answer "what local argv runs this
