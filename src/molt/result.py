@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -125,6 +126,14 @@ class Result:
                 " and parenthesize redirections ((a() | b) >> 'file').",
             )
         return NotImplemented
+
+    def __iter__(self) -> Iterator[str]:
+        """``for line in result``: same as iterating ``result.lines()``."""
+        return iter(self.lines())
+
+    def __contains__(self, text: str) -> bool:
+        """``"x" in result``: same as ``"x" in result.stdout``."""
+        return text in self.stdout
 
     def __str__(self) -> str:
         """Stdout."""

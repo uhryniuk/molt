@@ -103,3 +103,43 @@ def test_operators_reject_other_types():
         _ = molt.echo >> 3  # type: ignore[operator]
     with pytest.raises(TypeError):
         _ = molt.sort < 3  # type: ignore[operator]
+
+
+@inv("I11")
+def test_iterate_lines():
+    r = molt.printf("a\\nb\\n")
+    assert list(r) == r.lines() == ["a", "b"]
+    assert [line.upper() for line in r] == ["A", "B"]
+
+
+@inv("I11")
+def test_membership_is_substring_of_stdout():
+    r = molt.echo("hello world")
+    assert "lo wo" in r
+    assert "nope" not in r
+    assert ("lo wo" in r) == ("lo wo" in r.stdout)
+
+
+@inv("I4")
+def test_and_is_shell_and(tmp_path):
+    marker = tmp_path / "ran"
+    r = molt.false() and molt.touch(marker)
+    assert not marker.exists()
+    assert r.returncode != 0
+    r = molt.true() and molt.touch(marker)
+    assert marker.exists()
+    assert r.ok
+
+
+@inv("I4")
+def test_or_is_shell_or():
+    r = molt.false() or molt.echo("fallback")
+    assert r.stdout == "fallback\n"
+    r = molt.echo("first") or molt.echo("never")
+    assert r.stdout == "first\n"
+
+
+@inv("I11")
+def test_command_pipe_command_is_reserved():
+    with pytest.raises(TypeError, match="reserved"):
+        _ = molt.echo | molt.cat  # type: ignore[operator]

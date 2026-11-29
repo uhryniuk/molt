@@ -32,3 +32,6 @@ def test_public_api_types(tmp_path: object, monkeypatch: pytest.MonkeyPatch) -> 
     assert_type(molt.echo("x") > "f", molt.Result)
     assert_type(molt.echo("x") >> "f", molt.Result)
     assert_type(molt.echo("x") | molt.grep["x"] > "f", molt.Result)
+    assert_type(list(molt.echo("x")), list[str])
+    assert_type("x" in molt.echo("x"), bool)
+    assert_type(molt.false() or molt.echo("x"), molt.Result)
