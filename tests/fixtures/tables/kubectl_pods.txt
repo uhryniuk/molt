@@ -1,0 +1,5 @@
+NAME                       READY   STATUS             RESTARTS      AGE
+api-7f9c8d6b5-x2k4p        1/1     Running            0             3d4h
+api-7f9c8d6b5-zq8wn        0/1     CrashLoopBackOff   7 (2m ago)    3d4h
+worker-5d4f6c7b8-l9m2n     1/1     Running            3 (45h ago)   12d
+migrate-28401920-hx7kq     0/1     Completed          0             6h

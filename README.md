@@ -48,6 +48,7 @@ always installed, but it resolves them at import time.
 | `for line in m.tail["-f", "app.log"]` | streams lines; `break` kills the process |
 | `with m.spawn(m.kubectl.port_forward["svc/api", "8080:80"]):` | runs in the background; killed (with its children) when the block exits |
 | `m.parallel((m.curl[u] for u in urls), jobs=8)` | runs them concurrently; Results in order (`_check` fails fast) |
+| `m.kubectl.get.pods().table()` | column output as rows: `[{"NAME": "api-7f9", "STATUS": "Running", ...}]` |
 | `m["python3.12"]`, `m.cmd("python3.12")` | names that aren't identifiers |
 | `m.rm(*m.glob("build/**/*.o"))` | globs are explicit (no shell expands `*`), sorted, and fail on no match |
 | `m.require("docker", "kubectl>=1.28")` | fail fast, listing every missing or outdated tool |

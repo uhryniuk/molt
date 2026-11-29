@@ -1,0 +1,5 @@
+USER         PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND
+root           1  0.0  0.1 167764 11932 ?        Ss   Nov28   0:04 /sbin/init splash
+root           2  0.0  0.0      0     0 ?        S    Nov28   0:00 [kthreadd]
+dylan      48213  2.1  1.4 2211480 231204 pts/0  Sl+  10:02   1:13 python -m molt.fleet web1,web2 deploy.py
+postgres    1022  0.0  0.3 218944 50120 ?        Ss   Nov28   0:02 postgres: checkpointer

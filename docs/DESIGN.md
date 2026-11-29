@@ -215,8 +215,10 @@ in-process (they mutate this process: `cd`, `export`) shadow `$PATH` at
 resolves to the real executable.
 
 ### I9 Zero dependencies
-`Result` is text. `.json()` parses stdout as JSON (standard library only). The
-package has **zero runtime dependencies and no extras**.
+`Result` is text. `.json()` parses stdout as JSON and `.table()` parses
+column-aligned output (`ps`, `df`, `docker ps`, `kubectl get`, ...) into rows,
+both with the standard library only. The package has **zero runtime
+dependencies and no extras**.
 
 ### I10 Types match runtime
 `src/molt/__init__.pyi` declares the full public API, and every operator
@@ -268,6 +270,7 @@ src/molt/
   _options.py   options() scopes, precedence merge (I12)
   _helpers.py   glob() and require(): in-process helpers; require probes through Command
   _secrets.py   secret(): value registry; redact() is applied wherever molt displays a command
+  _table.py     parse_table(): gutter-based column detection for Result.table()
   testing.py    fake(): rules, replies, recorded calls; plugs into _execute()/resolve() (§8)
   remote.py     transports (Ssh, Exec), remote(), host(); wrap a command for its target (§9)
   _builtins.py  cd, pwd, export, env, which, path_executables, SHADOWED
@@ -417,6 +420,13 @@ api = m.host("docker://api")                 # docker/podman/kubectl exec too
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-29: `Result.table()` by gutters (spike T043, T044).** Columns are
+  positions blank on every line, anchored to header words; a segment with no
+  header joins its left neighbour, and an all-empty segment one space after a
+  header word is that header's second word (`NOMINATED NODE`). Overflowing
+  values (`ps`) fall back to whitespace splitting. Validated on a corpus
+  (`tests/fixtures/tables/`) plus real local `ps`/`df`. Hand-typed fixtures
+  were rejected: real tools always pad consistently.
 - **2026-11-29: `MOLT_HOST` and `molt.fleet` (T042).** One host means an env
   option layer; many hosts means running the script per host, which keeps a
   single Result per call. The fleet runner is written with molt itself. Also

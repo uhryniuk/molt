@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -67,6 +67,22 @@ class Result:
     def json(self) -> Any:  # noqa: ANN401 - JSON is untyped by nature
         """Parse stdout as JSON (for jq, gh, kubectl -o json, ...)."""
         return json.loads(self.stdout)
+
+    def table(self, columns: Sequence[str] | None = None) -> list[dict[str, str]]:
+        """Parse column-aligned stdout (``ps``, ``df``, ``docker ps``, ``kubectl get``, ...) into rows.
+
+        Keys come from the header line, or from ``columns`` (renaming, in order).
+        Multi-word headers ("Mounted on", "CONTAINER ID") and values with spaces
+        ("Up 2 hours", "7 (2m ago)") are kept whole; empty cells are ``""``;
+        rows stop at the first blank line, skipping footers. Values are strings.
+
+        Example:
+            for pod in m.kubectl.get.pods().table():
+                if pod["STATUS"] != "Running": ...
+        """
+        from molt._table import parse_table
+
+        return parse_table(self.stdout, columns)
 
     def save(self, path: str | os.PathLike[str], *, append: bool = False) -> Result:
         """Write the captured stdout (exact bytes) to a file; returns this Result.
