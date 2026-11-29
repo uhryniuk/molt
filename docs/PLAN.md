@@ -98,3 +98,14 @@ strictness without affecting the rest of the process.
 - **T023** Release v0.1.0
 
 **Exit:** `uv add python-molt` works.
+
+## Releasing
+
+1. One-time setup on PyPI and TestPyPI: add a *trusted publisher* for project
+   `python-molt`, repository `uhryniuk/molt`, workflow `release.yml`, and
+   environments `pypi` / `testpypi`. Then create those two environments under
+   GitHub → Settings → Environments.
+2. Actions → **release** → Run workflow → `testpypi`. Check
+   `uv add --index https://test.pypi.org/simple/ python-molt`.
+3. Run it again with `pypi`. The version comes from conventional commits
+   (`feat:` → minor, `fix:` → patch while on 0.x); the first release is v0.1.0.

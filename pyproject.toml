@@ -107,3 +107,20 @@ typeCheckingMode = "strict"
 pythonVersion = "3.14"
 reportIncompleteStub = false  # module __getattr__ is the whole point (I1)
 reportPrivateUsage = false  # Command's _fields are underscore-named on purpose (I3)
+
+[tool.semantic_release]
+version_toml = ["pyproject.toml:project.version"]
+build_command = "uv lock --upgrade-package python-molt && uv build"
+tag_format = "v{version}"
+allow_zero_version = true
+major_on_zero = false
+commit_message = "chore(release): v{version}"
+
+[tool.semantic_release.branches.main]
+match = "main"
+
+[tool.semantic_release.changelog]
+exclude_commit_patterns = ["chore\\(release\\):.*"]
+
+[tool.semantic_release.changelog.default_templates]
+changelog_file = "CHANGELOG.md"
