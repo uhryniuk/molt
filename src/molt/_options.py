@@ -13,7 +13,9 @@ from contextvars import ContextVar, Token
 from types import MappingProxyType, TracebackType
 from typing import Self, cast
 
-OPTION_NAMES = frozenset({"_in", "_out", "_err", "_append", "_cwd", "_env", "_timeout", "_tty", "_check"})
+OPTION_NAMES = frozenset(
+    {"_in", "_out", "_err", "_append", "_cwd", "_env", "_timeout", "_tty", "_check", "_dry_run"},
+)
 
 _EMPTY: Mapping[str, object] = MappingProxyType({})
 _SCOPE: ContextVar[Mapping[str, object]] = ContextVar("molt.options", default=_EMPTY)
@@ -45,8 +47,15 @@ def freeze_env(env: object) -> tuple[tuple[str, str | None], ...]:
 
 
 def current() -> Mapping[str, object]:
-    """The options in effect for this context (thread / asyncio task)."""
-    return _SCOPE.get()
+    """The options in effect for this context (thread / asyncio task).
+
+    ``MOLT_DRY_RUN=1`` in the environment is the lowest layer of all, so a whole
+    script can be dry-run without touching its code.
+    """
+    scope = _SCOPE.get()
+    if "_dry_run" not in scope and os.environ.get("MOLT_DRY_RUN", "").lower() not in ("", "0", "false", "no"):
+        return MappingProxyType({**scope, "_dry_run": True})
+    return scope
 
 
 class Scope:
@@ -73,6 +82,7 @@ def options(
     cwd: str | os.PathLike[str] | None = None,
     env: Mapping[str, str | None] | None = None,
     timeout: float | None = None,
+    dry_run: bool | None = None,
 ) -> Scope:
     """Set default process options for the current context.
 
@@ -89,6 +99,8 @@ def options(
         cwd: Working directory for commands.
         env: Variables merged over the environment (None removes one).
         timeout: Seconds before commands are killed.
+        dry_run: Print commands instead of running them (``MOLT_DRY_RUN=1`` does
+            this for a whole script).
     """
-    layer = {"_check": check, "_cwd": cwd, "_env": env, "_timeout": timeout}
+    layer = {"_check": check, "_cwd": cwd, "_env": env, "_timeout": timeout, "_dry_run": dry_run}
     return Scope({k: v for k, v in layer.items() if v is not None})

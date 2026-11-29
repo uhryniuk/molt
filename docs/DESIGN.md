@@ -162,6 +162,12 @@ that receives each line as it arrives** (newline stripped). `_err=molt.STDOUT`
 merges stderr into stdout. Redirected streams are not captured (`""` in the
 Result, `Result.captured` is False for stdout). `_tty` excludes all of these.
 
+Dry run: with `_dry_run` in effect (per call, `molt.options(dry_run=True)`, or
+`MOLT_DRY_RUN=1`) nothing starts. The shell-equivalent line (cwd, env, pipes,
+redirects) is printed to stderr as `[dry-run] ...`, and the Result is empty and
+successful. A missing program resolves to its bare name so it can still be
+previewed.
+
 Process options, per call: `_cwd=` (working directory for this process only),
 `_env=` (merged over the current environment; a `None` value removes a
 variable), `_timeout=` (seconds; see I4).
@@ -213,7 +219,8 @@ each one has an explicit, non-operator spelling with identical behaviour (§2).
 ### I12 Scoped defaults
 Option precedence, highest first: a per-call `_option` > options baked into the
 Command (`molt.bake(cmd, _opt=...)`, `cmd @ dir`) > the innermost
-`molt.options(...)` scope. `_env` layers **merge** rather than replace.
+`molt.options(...)` scope > `MOLT_DRY_RUN` in the environment (dry run only).
+`_env` layers **merge** rather than replace.
 `molt.options` is context-local (`contextvars`: threads and asyncio tasks are
 isolated). `molt.cd`, `molt.export` and `molt.options` all share one shape:
 **they apply when called, and `with` undoes them on exit.** `cd`/`export` change
@@ -355,6 +362,10 @@ Guaranteed by invariant I13 and checked by `tests/functional/test_parity.py`.
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-29: Dry run (I5, I12).** Just another option, so it gets scoping and
+  precedence for free: `_dry_run=False` on one call runs a read-only lookup
+  inside a dry-run script. `MOLT_DRY_RUN=1` turns it on with no code changes.
+  It's checked first in `_execute()`, so it also beats an active test fake.
 - **2026-11-28: Record/replay cassettes (T029); coverage starts before pytest.**
   Cassettes match on argv and stdin, not cwd, so they work on any machine. The
   `molt_fake` entry point imports molt before pytest-cov could start, so

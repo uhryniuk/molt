@@ -72,6 +72,19 @@ build = molt.bake(molt.git, "log", oneline=True, _cwd=".")  # reusable, inert
 build(n=1)
 ```
 
+**Dry run.** Set `MOLT_DRY_RUN=1` to see what a script would do without
+changing it; commands are printed and nothing runs:
+
+```sh
+$ MOLT_DRY_RUN=1 python deploy.py
+[dry-run] cd /srv && env KUBECONFIG=/tmp/kc kubectl apply -f k8s/
+[dry-run] git tag v1.2.0
+```
+
+Inside code it's `with molt.options(dry_run=True):` or `_dry_run=True` per call.
+A call that passes `_dry_run=False` still runs for real, which is handy for
+read-only lookups the script needs in order to continue.
+
 `molt.cd` and `molt.export` take effect immediately, and undo themselves at the
 end of a `with` block. `molt.options` is the thread-safe, context-local version.
 
