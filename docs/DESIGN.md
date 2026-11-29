@@ -229,6 +229,7 @@ src/molt/
   command.py    Command, Pipeline, pipe(), stream(), bake(), resolve(); the only place processes start
   result.py     Result (text, ok, lines, json, parse, save, operators)
   _options.py   options() scopes, precedence merge (I12)
+  testing.py    fake(): rules, replies, recorded calls; plugs into _execute()/resolve() (§8)
   _builtins.py  cd, pwd, export, env, which, path_executables, SHADOWED
 ```
 
@@ -328,7 +329,7 @@ iteration, `_out` callbacks and files, `_err=STDOUT`, `_check`, and
 | Registering | `sh.on(program, *args, **flags)`; kwargs map to flags with the same rules as calls (I6), so the test reads like the script. | molt's own I6 |
 | Matching | `program` is matched by basename. `args` must appear **in order** in the argv (gaps allowed), so `on("kubectl", "get", "pods")` matches `kubectl --context=x get pods -o json`. `exact=True` for whole-argv equality. `molt.testing.ANY` matches one token. | pytest-subprocess `any()` |
 | Several matching rules | The **most specific wins** (most tokens), then the latest registered, so a general `on("git")` fallback coexists with specific rules. | responses' registries |
-| Replies | `.returns(stdout="", *, stderr="", returncode=0, json=None)`, `.fails(returncode=1, stderr="")`, `.calls(fn)` (fn gets a `Call`, returns str, a `Reply` or a dict), `.raises(exc)`. Chain `.then(...)` for a sequence; the last step repeats. | respx side effects |
+| Replies | `.returns(stdout="", *, stderr="", returncode=0, json=None)`, `.fails(returncode=1, stderr="")`, `.calls(fn)` (fn gets a `Call`, returns str, a `Reply` or a dict), `.raises(exc)`. Chaining replies makes a sequence (`.fails(7).then.returns("ok")`); the last step repeats. `rule.hits` lists the calls a rule answered. | respx side effects |
 | Unmatched calls | **Strict**: `UnexpectedCommandError` (an `AssertionError`) showing the argv and the closest rules. Nothing real runs unless `sh.allow("ls")` opts that program in. | pytest-subprocess, responses |
 | Unused rules | `fake(assert_all_called=True)` by default: leaving the block with a rule never hit fails, so stale stubs don't pile up. `sh.on(..., optional=True)` opts one rule out. | responses, RESPX |
 | Resolution | **Hermetic**: inside `fake()`, `molt.<name>` resolves only programs that are registered or allowed. `hasattr(molt, "docker")` is True only if the test says so, whatever the machine has. Commands resolved before the block still route through the fake. | the CI `/usr/bin/docker` bug |

@@ -1,0 +1,344 @@
+r"""Fake commands for testing molt scripts: no processes, no dependencies (DESIGN.md §8).
+
+Example:
+    from molt.testing import fake
+
+    def test_deploy():
+        with fake() as sh:
+            sh.on("git", "rev-parse", "HEAD").returns("abc123\\n")
+            sh.on("kubectl", "apply").returns("deployment configured\\n")
+            sh.on("kubectl", "rollout", "status").fails(1, stderr="timed out")
+
+            assert deploy() == 1
+
+        assert sh.called("kubectl", "apply", f="k8s/")
+
+Inside ``fake()`` nothing real runs: every command must match a rule
+(``UnexpectedCommandError`` otherwise), ``molt.<name>`` only resolves programs
+the test registered or allowed, and every rule must be used by the end of the
+block. In pytest, the ``molt_fake`` fixture does all of this with no setup.
+"""
+
+from __future__ import annotations
+
+import json as jsonlib
+import os
+import shutil
+import sys
+import threading
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from types import TracebackType
+from typing import IO, Any, Final, Self, cast
+
+from molt.command import _arg, _Backend, _flag, _Stage, run_buffered, set_backend
+from molt.result import decode, encode
+
+__all__ = ["ANY", "Call", "Fake", "Reply", "Rule", "UnexpectedCommandError", "fake"]
+
+
+class _Any:
+    """Matches exactly one argv token."""
+
+    def __repr__(self) -> str:
+        return "ANY"
+
+
+ANY: Final = _Any()
+"""Wildcard for one token: ``sh.on("kubectl", ANY, "get", "pods")``."""
+
+Token = str | _Any
+
+
+class UnexpectedCommandError(AssertionError):
+    """A command ran inside ``fake()`` that no rule matches (nothing real was run)."""
+
+
+@dataclass(frozen=True, slots=True)
+class Call:
+    """One recorded invocation, as the process would have seen it."""
+
+    argv: tuple[str, ...]
+    stdin_bytes: bytes = b""
+    cwd: str | None = None
+    env: Mapping[str, str | None] = field(default_factory=dict[str, str | None])
+    """Only the ``_env`` overrides (merged across layers), not the whole environment."""
+    timeout: float | None = None
+
+    @property
+    def program(self) -> str:
+        """Basename of ``argv[0]``, e.g. ``"git"``."""
+        return Path(self.argv[0]).name
+
+    @property
+    def args(self) -> tuple[str, ...]:
+        """Everything after the program."""
+        return self.argv[1:]
+
+    @property
+    def stdin(self) -> str:
+        """The stdin it received, decoded like process output (lossless UTF-8)."""
+        return decode(self.stdin_bytes)
+
+    def __str__(self) -> str:
+        """Shell-like rendering, for error messages."""
+        return " ".join((self.program, *self.args))
+
+
+@dataclass(frozen=True, slots=True)
+class Reply:
+    """What a faked process outputs and how it exits."""
+
+    stdout: str | bytes = ""
+    stderr: str | bytes = ""
+    returncode: int = 0
+
+
+def _bytes(data: str | bytes) -> bytes:
+    return encode(data) if isinstance(data, str) else data
+
+
+Responder = Callable[[Call], "str | bytes | Reply | None"]
+
+
+class Rule:
+    """A registered fake. Build replies by chaining; a sequence repeats its last step."""
+
+    def __init__(
+        self, program: str, args: tuple[Token, ...], flags: tuple[tuple[str, ...], ...], *, exact: bool, optional: bool
+    ) -> None:
+        """Use ``Fake.on()``; rules aren't built directly."""
+        self.program = program
+        self.args = args
+        self.flags = flags
+        self.exact = exact
+        self.optional = optional
+        self.hits: list[Call] = []
+        """Calls this rule answered."""
+        self._steps: list[Responder | BaseException] = []
+
+    # building replies ------------------------------------------------------------
+
+    def returns(
+        self,
+        stdout: str | bytes = "",
+        *,
+        stderr: str | bytes = "",
+        returncode: int = 0,
+        json: object = None,
+    ) -> Self:
+        """Exit with ``returncode`` (0) after writing ``stdout``; ``json=`` serializes it for you."""
+        out = jsonlib.dumps(json) + "\n" if json is not None else stdout
+        reply = Reply(out, stderr, returncode)
+        self._steps.append(lambda _call: reply)
+        return self
+
+    def fails(self, returncode: int = 1, *, stdout: str | bytes = "", stderr: str | bytes = "") -> Self:
+        """Exit non-zero (1 by default)."""
+        return self.returns(stdout, stderr=stderr, returncode=returncode)
+
+    def calls(self, fn: Responder) -> Self:
+        """Compute the reply from the ``Call``: return stdout (str/bytes), a ``Reply``, or None."""
+        self._steps.append(fn)
+        return self
+
+    def raises(self, exc: BaseException) -> Self:
+        """Raise ``exc`` from the call, e.g. ``subprocess.TimeoutExpired`` or ``FileNotFoundError``."""
+        self._steps.append(exc)
+        return self
+
+    @property
+    def then(self) -> Self:
+        """Readability for sequences: ``.fails(7).then.returns("ok")``."""
+        return self
+
+    # matching --------------------------------------------------------------------
+
+    @property
+    def specificity(self) -> int:
+        """More tokens (or ``exact``) win when several rules match."""
+        return len(self.args) + sum(len(f) for f in self.flags) + (1000 if self.exact else 0)
+
+    def matches(self, call: Call) -> bool:
+        """Whether this rule applies to ``call``."""
+        if call.program != self.program:
+            return False
+        rest = list(call.args)
+        if self.exact:
+            want = [*self.args, *(t for f in self.flags for t in f)]
+            return len(want) == len(rest) and all(_token_eq(w, r) for w, r in zip(want, rest, strict=True))
+        if not all(_contains_run(rest, f) for f in self.flags):
+            return False
+        it = iter(rest)  # positional tokens: in order, gaps allowed
+        return all(any(_token_eq(want, got) for got in it) for want in self.args)
+
+    def _respond(self, call: Call) -> Reply:
+        self.hits.append(call)
+        if not self._steps:
+            return Reply()
+        step = self._steps[min(len(self.hits), len(self._steps)) - 1]
+        if isinstance(step, BaseException):
+            raise step
+        out = step(call)
+        if isinstance(out, Reply):
+            return out
+        return Reply(out if out is not None else "")
+
+    def __repr__(self) -> str:
+        """Like the ``on(...)`` call that made it."""
+        parts = [self.program, *map(str, self.args), *(t for f in self.flags for t in f)]
+        return f"on({' '.join(parts)}{', exact' if self.exact else ''})"
+
+
+def _token_eq(want: Token, got: str) -> bool:
+    return isinstance(want, _Any) or want == got
+
+
+def _contains_run(tokens: list[str], run: tuple[str, ...]) -> bool:
+    n = len(run)
+    return any(tuple(tokens[i : i + n]) == run for i in range(len(tokens) - n + 1))
+
+
+def _pattern(
+    args: tuple[object, ...], flags: Mapping[str, object]
+) -> tuple[tuple[Token, ...], tuple[tuple[str, ...], ...]]:
+    tokens = tuple(a if isinstance(a, _Any) else _arg(a) for a in args)
+    groups = tuple(tuple(_flag(k, v)) for k, v in flags.items())
+    return tokens, tuple(g for g in groups if g)
+
+
+class Fake(_Backend):
+    """The active fake. Use ``fake()`` (or the ``molt_fake`` pytest fixture) to get one."""
+
+    def __init__(self, *, assert_all_called: bool = True) -> None:
+        """Use ``fake()``."""
+        self.assert_all_called = assert_all_called
+        self.rules: list[Rule] = []
+        self.calls: list[Call] = []
+        self.unexpected: list[Call] = []
+        self._allowed: set[str] = set()
+        self._lock = threading.Lock()
+        self._previous: _Backend | None = None
+
+    # registering -----------------------------------------------------------------
+
+    def on(self, program: str, *args: object, exact: bool = False, optional: bool = False, **flags: object) -> Rule:
+        """Fake ``program``. ``args`` must appear in order (gaps allowed); ``flags`` anywhere.
+
+        Keyword flags map like calls do (I6): ``on("git", "log", n=3)`` matches
+        ``git log -n 3 --oneline``. ``exact=True`` requires the whole argv.
+        ``optional=True`` exempts the rule from the "every rule was used" check.
+        """
+        tokens, groups = _pattern(args, flags)
+        rule = Rule(Path(program).name, tokens, groups, exact=exact, optional=optional)
+        with self._lock:
+            self.rules.append(rule)
+        return rule
+
+    def allow(self, *programs: str) -> Self:
+        """Let these programs run for real (buffered) instead of being faked."""
+        self._allowed.update(Path(p).name for p in programs)
+        return self
+
+    # asserting -------------------------------------------------------------------
+
+    def called(self, program: str, *args: object, exact: bool = False, **flags: object) -> list[Call]:
+        """Recorded calls matching like ``on()`` would; a list, so it's truthy when any did."""
+        tokens, groups = _pattern(args, flags)
+        probe = Rule(Path(program).name, tokens, groups, exact=exact, optional=True)
+        return [c for c in self.calls if probe.matches(c)]
+
+    @property
+    def unused(self) -> list[Rule]:
+        """Rules that never matched (excluding ``optional`` ones)."""
+        return [r for r in self.rules if not r.hits and not r.optional]
+
+    # backend (called by molt's _execute and resolve) -----------------------------
+
+    def which(self, name: str) -> str | None:
+        """Hermetic resolution: only registered or allowed programs exist."""
+        if name in self._allowed:
+            return shutil.which(name)
+        return name if any(r.program == name for r in self.rules) else None
+
+    def run(
+        self,
+        stages: list[_Stage],
+        stdin: int | IO[Any],
+        data: bytes | None,
+        timeout: float | None,
+        *,
+        tty: bool,
+    ) -> tuple[int, bytes, bytes]:
+        """Answer each stage from its rule, feeding stdout to the next stage."""
+        if data is None:
+            data = b"" if isinstance(stdin, int) else _bytes(cast("str | bytes", stdin.read()))
+        returncode, stderr = 0, b""
+        for stage in stages:
+            call = Call(
+                stage.argv,
+                data,
+                os.fspath(stage.proc.cwd) if stage.proc.cwd is not None else None,
+                dict(stage.proc.overrides),
+                timeout,
+            )
+            with self._lock:
+                self.calls.append(call)
+            if call.program in self._allowed:
+                returncode, data, err = run_buffered(stage, data, timeout)
+            else:
+                reply = self._match(call)._respond(call)
+                returncode, data, err = reply.returncode, _bytes(reply.stdout), _bytes(reply.stderr)
+            stderr += err
+        if tty:
+            sys.stdout.write(decode(data))
+            sys.stdout.flush()
+            return returncode, b"", b""
+        return returncode, data, stderr
+
+    def _match(self, call: Call) -> Rule:
+        with self._lock:
+            candidates = [r for r in self.rules if r.matches(call)]
+        if candidates:
+            # most specific wins; among equals, the latest registered
+            return max(reversed(candidates), key=lambda r: r.specificity)
+        with self._lock:
+            self.unexpected.append(call)
+        same = [repr(r) for r in self.rules if r.program == call.program]
+        hint = f"; rules for {call.program}: {', '.join(same)}" if same else f'; add sh.on("{call.program}", ...)'
+        raise UnexpectedCommandError(f"no fake matches `{call}`{hint}")
+
+    # context manager -------------------------------------------------------------
+
+    def __enter__(self) -> Self:
+        """Install this fake for the whole process."""
+        self._previous = set_backend(self)
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        """Uninstall, then fail on unexpected calls or unused rules."""
+        set_backend(self._previous)
+        if exc_type is not None:
+            return
+        if self.unexpected:
+            # The script may have swallowed the error; the test must still fail.
+            raise UnexpectedCommandError(f"unexpected command(s): {', '.join(f'`{c}`' for c in self.unexpected)}")
+        if self.assert_all_called and self.unused:
+            raise AssertionError(
+                f"fake rule(s) never called: {', '.join(map(repr, self.unused))} (remove them, or pass optional=True)",
+            )
+
+
+def fake(*, assert_all_called: bool = True) -> Fake:
+    """Fake every command inside a ``with`` block; nothing real runs.
+
+    Args:
+        assert_all_called: Fail at the end of the block if a rule was never used.
+    """
+    return Fake(assert_all_called=assert_all_called)
