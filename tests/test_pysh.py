@@ -69,3 +69,19 @@ def test_tty_inherits_and_captures_nothing(capfd):
 def test_tty_and_in_exclusive():
     with pytest.raises(ValueError):
         pysh.cat(_in="x", _tty=True)
+
+
+def test_flag_formatting():
+    from pysh.command import _flag
+
+    assert _flag("n", 5) == ["-n", "5"]
+    assert _flag("a", True) == ["-a"]
+    assert _flag("color", "auto") == ["--color=auto"]
+    assert _flag("dry_run", True) == ["--dry-run"]
+    assert _flag("x", False) == []
+
+
+def test_cd_is_builtin(tmp_path):
+    assert pysh.cd is pysh.__builtin__.cd
+    pysh.cd(tmp_path)
+    assert pysh.__builtin__.pwd() == tmp_path.resolve()

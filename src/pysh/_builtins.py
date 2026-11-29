@@ -45,3 +45,9 @@ def path_executables() -> list[str]:
                 if e.name not in seen and e.is_file() and os.access(e.path, os.X_OK):
                     seen[e.name] = None
     return list(seen)
+
+
+# Builtins that can't work as subprocesses (they mutate this process), so
+# `pysh.<name>` resolves to them instead of anything on $PATH.
+# (macOS ships a no-op /usr/bin/cd, for example.)
+SHADOWED = {"cd": cd, "export": export}

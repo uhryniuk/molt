@@ -15,12 +15,13 @@ class CommandNotFound(AttributeError):
 
 
 def _flag(key: str, value: object) -> list[str]:
-    opt = f"-{key}" if len(key) == 1 else f"--{key.replace('_', '-')}"
-    if value is True:
-        return [opt]
+    """n=5 -> ["-n", "5"];  color="auto" -> ["--color=auto"];  all=True -> ["--all"]."""
     if value is False or value is None:
         return []
-    return [opt, str(value)]
+    if len(key) == 1:
+        return [f"-{key}"] if value is True else [f"-{key}", str(value)]
+    opt = f"--{key.replace('_', '-')}"
+    return [opt] if value is True else [f"{opt}={value}"]
 
 
 def _arg(a: object) -> str:

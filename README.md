@@ -7,7 +7,9 @@ import pysh
 
 pysh.ls("-la")              # runs `ls -la`, returns a Result
 pysh.git("status").lines()  # stdout split into lines
-pysh.__builtin__.cd("/tmp") # in-process builtins (cd, pwd, export, env, which)
+pysh.cd("/tmp")             # cd/export run in-process, shadowing $PATH
+pysh.__builtin__.pwd()      # all builtins: cd, pwd, export, env, which
+pysh.ls(color="auto", n=1)  # -> ls --color=auto -n 1
 
 # pipes: commands run eagerly; bind args with [] on the right of |
 pysh.ls() | pysh.grep["py"] | pysh.wc["-l"]
