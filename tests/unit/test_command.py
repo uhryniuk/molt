@@ -76,3 +76,7 @@ def test_commands_copy_and_pickle():
     cmd = molt.git.status
     assert copy.deepcopy(cmd) == cmd
     assert pickle.loads(pickle.dumps(cmd)) == cmd
+
+
+def test_stdout_sentinel_repr():
+    assert repr(molt.STDOUT) == "molt.STDOUT"

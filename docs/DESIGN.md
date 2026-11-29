@@ -65,8 +65,8 @@ keep it coherent (see I11):
 
 | Expression | Candidate meaning | Explicit spelling |
 |---|---|---|
-| `result > "f"` / `result >> "f"` | write / append stdout to a file | `_out=` (T009) |
-| `cmd < "f"` | run with a file as stdin | `_in=Path("f")` (T009) |
+| `result > "f"` / `result >> "f"` | write / append stdout to a file | `_out=`, `_append=True` |
+| `cmd < "f"` | run with a file as stdin | `_in=Path("f")` |
 | `cmd @ "dir"` | bind working directory | `_cwd=` (T014) |
 | `result & cmd` | `&&`: run cmd only if result ok | `result.then(cmd)` |
 | `for line in result`, `"x" in result` | iterate lines, substring test | `.lines()`, `in result.stdout` |
@@ -126,8 +126,15 @@ A non-zero exit does not raise by default; check `.ok` / `.returncode` /
 stdin is `/dev/null` unless `_in=` (str | bytes | Result) is given. stdout and
 stderr are captured and decoded as UTF-8 with `surrogateescape`: decoding never
 fails, and `Result.stdout_bytes` (and piping) gives back the exact bytes. `_tty=True` instead inherits all three streams and
-captures nothing (stdout/stderr are `""`). `_in` and `_tty` are mutually
-exclusive.
+captures nothing (stdout/stderr are `""`).
+
+Redirection: `_in` that is a **str/bytes/Result is data**; a **path or file
+object is read from**. `_out=`/`_err=` take a path (str or PathLike; truncated,
+or appended with `_append=True`), a file object (real fds are handed to the
+process; in-memory files get the output written afterwards), or a **callable
+that receives each line as it arrives** (newline stripped). `_err=molt.STDOUT`
+merges stderr into stdout. Redirected streams are not captured (`""` in the
+Result, `Result.captured` is False for stdout). `_tty` excludes all of these.
 
 ### I6 Arguments
 Argv is always `path, *bound, *flags, *positionals`, so flags follow bound
@@ -141,7 +148,8 @@ are never passed to the program.
 ### I7 Pipes
 `Result | Command` runs the command with the left side's stdout as stdin
 and returns a new `Result`. `Result | Result` raises `TypeError` explaining to
-use `cmd[...]`, because the right side already ran without input.
+use `cmd[...]`, because the right side already ran without input. Piping a
+Result whose stdout wasn't captured (`_out`, `_tty`) raises `TypeError`.
 
 ### I8 Builtins
 All builtins live in `molt.__builtin__`. Only builtins that **must** run
@@ -234,6 +242,10 @@ molt follows the layout and tooling of
 
 Newest first. One line per decision, plus a reason.
 
+- **2026-11-28: Redirection options `_out`/`_err`/`_append`/`_in=Path` (I5, I7; T009).**
+  Same convention as sh: str to `_in` is data, str to `_out` is a path. Line
+  callbacks use Popen with a thread per pipe; still only inside `command.py`.
+  `Result.captured` makes "nothing to pipe" an explicit error.
 - **2026-11-28: `molt.cmd(name)`; `molt[name]` is exact and never a builtin (I1, I8, I11).**
   Typed spelling for the untypeable `molt[...]`, and an escape hatch to reach
   executables that builtins shadow.
