@@ -118,6 +118,7 @@ reportPrivateUsage = false  # Command's _fields are underscore-named on purpose 
 [tool.semantic_release]
 version_toml = ["pyproject.toml:project.version"]
 build_command = "uv lock --upgrade-package python-molt && uv build"
+assets = ["uv.lock"]  # build_command refreshes the lock; commit it with the version
 tag_format = "v{version}"
 allow_zero_version = true
 major_on_zero = false
