@@ -151,7 +151,12 @@ stderr and returns the `Result`; `False` quietly returns the `Result`, whose
 call, baked, or scoped like any option. Checks apply once, to the final outcome:
 after retries, at `Job.wait()`, at the end of a stream, after every host of a
 group. A `_timeout` is not an exit code: the process is killed and
-`subprocess.TimeoutExpired` is raised.
+`subprocess.TimeoutExpired` is raised. A timed call runs in its own process
+group (all stages of a pipeline share it), and a timeout, an error or Ctrl-C
+kills the whole group, so processes that the command started die with it.
+Untimed calls stay in the caller's process group. `_tty` calls are not grouped,
+because an interactive program must stay in the terminal's foreground group;
+their timeout kills only the program.
 
 ### I5 I/O defaults
 stdin is `/dev/null` unless `_in=` (str | bytes | Result) is given. stdout and
@@ -424,6 +429,15 @@ api = m.host("docker://api")                 # docker/podman/kubectl exec too
 ## 10. Decision log
 
 Newest first. One line per decision, plus a reason.
+
+- **2026-12-03: A timeout kills the process group (I4).** `subprocess.run`
+  kills only the direct child, so a grandchild (a shell's background job, a
+  tool's helper) outlived the timeout, and could hold the stdout pipe open.
+  Timed calls now start in a new process group with `process_group=0`, not
+  `start_new_session`, so they keep the controlling terminal. They go through
+  the streaming path, which kills the group on a timeout, an error or Ctrl-C.
+  Ctrl-C no longer reaches a timed call's group directly, so molt kills it. Only
+  timed calls are grouped, which leaves Ctrl-C as it was for everything else.
 
 - **2026-11-29: Examples ship in the package, Go-style (M11).** An agent working
   in a user's project only sees molt in site-packages, so the examples live in
