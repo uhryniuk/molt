@@ -463,7 +463,13 @@ def _run_job(stages: list[_Stage], o: Mapping[str, object], on_start: OnStart | 
             if backend is not None:
                 returncode, out_bytes, err_bytes = backend.run(stages, stdin, data, timeout, tty=False)
                 out_bytes, err_bytes = _deliver(out, err, out_bytes, err_bytes)
-            elif len(stages) == 1 and out.callback is None and err.callback is None and on_start is None:
+            elif (
+                len(stages) == 1
+                and out.callback is None
+                and err.callback is None
+                and on_start is None
+                and timeout is None  # a timed call needs its own process group: see _run_streaming
+            ):
                 proc = subprocess.run(
                     last.argv,
                     stdin=None if data is not None else stdin,
@@ -535,18 +541,34 @@ def _run_streaming(
 
     Exit status is the last stage's (bash's default, so ``yes | head`` succeeds);
     stderr of all stages is concatenated in stage order.
+
+    With a timeout, every stage joins one new process group, so a timeout (or an
+    error, or Ctrl-C) kills the processes the stages started too, not only the
+    stages. Spawned jobs already get a session per stage; ``kill_all`` kills those
+    groups as well.
     """
     procs: list[subprocess.Popen[bytes]] = []
+    grouped = timeout is not None and not new_session
 
     def kill_all() -> None:
+        if grouped and procs:
+            with suppress(ProcessLookupError, PermissionError):
+                os.killpg(procs[0].pid, signal.SIGKILL)  # the group outlives its leader
+            return
         for p in procs:
-            if p.poll() is None:
+            if new_session:
+                with suppress(ProcessLookupError, PermissionError):
+                    os.killpg(p.pid, signal.SIGKILL)
+            elif p.poll() is None:
                 p.kill()
 
     try:
         upstream: int | IO[Any] = stdin
         for i, stage in enumerate(stages):
             is_last = i == len(stages) - 1
+            group: int | None = None
+            if grouped:
+                group = procs[0].pid if procs else 0  # 0: this stage leads a new group
             proc = subprocess.Popen(
                 stage.argv,
                 stdin=upstream,
@@ -555,6 +577,7 @@ def _run_streaming(
                 cwd=stage.proc.cwd,
                 env=stage.proc.env,
                 start_new_session=new_session,  # spawned jobs: kill the whole group later
+                process_group=group,  # timed calls: one group, still on the terminal's session
             )
             if i > 0:
                 # The next stage holds its own copy now; ours must close so SIGPIPE works.
@@ -610,13 +633,24 @@ def _run_streaming(
         threads.append(threading.Thread(target=feed, args=(procs[0].stdin, data or b""), daemon=True))
     if timer is not None:
         timer.start()
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
-    returncodes = [p.wait() for p in procs]
-    if timer is not None:
-        timer.cancel()
+    try:
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        returncodes = [p.wait() for p in procs]
+    except BaseException:
+        # Ctrl-C reaches the terminal's foreground group, which a timed call has left,
+        # so its processes would outlive us. Untimed stages got the signal themselves.
+        if grouped:
+            kill_all()
+            for p in procs:
+                with suppress(BaseException):
+                    p.wait(timeout=5)
+        raise
+    finally:
+        if timer is not None:
+            timer.cancel()
     if failures:
         raise failures[0]
     if timed_out.is_set():
