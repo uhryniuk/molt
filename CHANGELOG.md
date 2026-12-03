@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.3.2 (2026-12-03)
+
+### Bug Fixes
+
+- Kill the whole process group when a timed call times out
+  ([#50](https://github.com/uhryniuk/molt/pull/50),
+  [`2961c68`](https://github.com/uhryniuk/molt/commit/2961c68f7678f45e4f80d9b1df2ac7faff569a9a))
+
+
 ## v0.3.1 (2026-11-29)
 
 ### Continuous Integration
